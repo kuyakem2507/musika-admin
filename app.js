@@ -6,7 +6,8 @@
 //         publish approved ones into the library.
 // ============================================================
 
-// Initialize Firebase
+// Initialize Firebase — READ FROM CONFIG
+const firebaseConfig = window.FIREBASE_CONFIG || {};
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
@@ -85,15 +86,11 @@ function resetSongForm() {
 // ============================================================
 // 2. SUGGESTIONS
 //    Sources, in order:
-//      a. localStorage 'songSuggestions'   (this browser; also shared with
-//         the web form when both pages live on the same GitHub-Pages origin)
-//      b. localStorage 'musika_pending'    (form offline backup; merged once,
-//         then cleared)
-//      c. remote JSON bin (npoint.io)       (optional; cross-device sync)
+//      a. localStorage 'songSuggestions'
+//      b. remote JSON bin (npoint.io)
 // ============================================================
 
 const KEY_SUGGESTIONS = 'songSuggestions';
-const KEY_PENDING = 'musika_pending';
 const SYNC_ENABLED =
   typeof SUGGESTION_SYNC !== 'undefined' &&
   SUGGESTION_SYNC.mode === 'npoint' &&
@@ -103,22 +100,7 @@ let autoRefreshTimer = null;
 
 function getSuggestions() {
   const stored = JSON.parse(localStorage.getItem(KEY_SUGGESTIONS) || '[]');
-  const pending = JSON.parse(localStorage.getItem(KEY_PENDING) || '[]');
-
-  let merged = stored.slice();
-  let addedNew = false;
-
-  for (const p of pending) {
-    if (p && p.title && p.artist && !suggestionExists(merged, p)) {
-      merged.unshift(p);
-      addedNew = true;
-    }
-  }
-
-  if (pending.length) localStorage.removeItem(KEY_PENDING);
-  if (addedNew || pending.length) saveSuggestions(merged);
-
-  return sortNewestFirst(merged);
+  return sortNewestFirst(stored);
 }
 
 function saveSuggestions(suggestions) {
@@ -138,8 +120,6 @@ function updateSuggestionCount() {
 
 // ---------- dedupe ----------
 
-/// Stable key: lowercased title+artist with punctuation removed, so
-/// "Starboy!" and " star boy " never create two cards.
 function suggestionKey(s) {
   return normalize(s.title) + '__' + normalize(s.artist);
 }
@@ -169,7 +149,7 @@ async function syncRemoteSuggestions() {
   setSyncStatus('Checking shared suggestion list…', '');
   if (!SYNC_ENABLED) {
     setSyncStatus(
-      'Local mode: suggestions stay in this browser. Set SUGGESTION_SYNC in config.js to sync across devices.',
+      'Local mode only.',
       'offline'
     );
     return;
@@ -190,16 +170,15 @@ async function syncRemoteSuggestions() {
     }
     if (changed) {
       saveSuggestions(local);
-      // Push anything saved only in this browser back to the shared bin.
       await pushRemoteSuggestions();
     }
 
     const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatus(`Synced with the shared list at ${time}.`, 'online');
+    setSyncStatus(`✅ Synced at ${time}.`, 'online');
     renderSuggestions(getSuggestions());
   } catch (error) {
-    console.warn('Remote suggestion sync failed:', error);
-    setSyncStatus('Offline or bin unreachable — showing suggestions saved in this browser.', 'offline');
+    console.warn('Remote sync failed:', error);
+    setSyncStatus('⚠️ Offline — showing local suggestions.', 'offline');
   }
 }
 
@@ -207,7 +186,6 @@ async function pushRemoteSuggestions() {
   if (!SYNC_ENABLED) return;
   const list = getSuggestions();
   try {
-    // npoint.io accepts PATCH to replace the whole bin; POST works as fallback.
     const body = JSON.stringify(list);
     let res = await fetch(SUGGESTION_SYNC.npointBinUrl, {
       method: 'PATCH',
@@ -223,7 +201,7 @@ async function pushRemoteSuggestions() {
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
   } catch (error) {
-    console.warn('Could not push suggestions to shared bin:', error);
+    console.warn('Could not push:', error);
   }
 }
 
@@ -275,14 +253,14 @@ function renderSuggestions(suggestions) {
       } else if (s.status === 'rejected') {
         actions = `
         <div class="action-row">
-          <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Back to pending</button>
+          <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Restore</button>
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
         </div>`;
       } else {
         actions = `
         <div class="action-row">
-          <input type="text" id="audio-${index}" placeholder="Paste GitHub RAW audio link here..." value="${escapeHtml(s.audioUrl || '')}">
-          <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Add to Library</button>
+          <input type="text" id="audio-${index}" placeholder="Paste GitHub RAW audio link..." value="${escapeHtml(s.audioUrl || '')}">
+          <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
           <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
         </div>`;
@@ -295,7 +273,7 @@ function renderSuggestions(suggestions) {
             <div class="suggestion-title">🎵 ${escapeHtml(s.title)}</div>
             <div class="suggestion-meta">by ${escapeHtml(s.artist)}</div>
             <div class="suggestion-meta">
-              ${s.suggestedBy ? 'Suggested by: ' + escapeHtml(s.suggestedBy) : 'Anonymous'}
+              ${s.suggestedBy ? 'From: ' + escapeHtml(s.suggestedBy) : 'Anonymous'}
               • ${formatDate(s.suggestedAt)}
             </div>
           </div>
@@ -318,7 +296,7 @@ async function publishSong(index) {
   const audioUrl = (audioUrlInput?.value || '').trim();
 
   if (!audioUrl) {
-    alert('⚠️ Please paste the GitHub RAW audio link first!');
+    alert('⚠️ Paste the GitHub RAW audio link first!');
     return;
   }
   if (!isRawAudioUrl(audioUrl)) {
@@ -326,7 +304,6 @@ async function publishSong(index) {
     return;
   }
 
-  // Gentle duplicate guard against the existing library.
   try {
     const snap = await db
       .collection('songs')
@@ -335,7 +312,7 @@ async function publishSong(index) {
     const clash = snap.docs.some(
       (doc) => normalize(doc.data().artist) === normalize(suggestion.artist)
     );
-    if (clash && !confirm('This song already looks like it is in the library. Add it anyway?')) return;
+    if (clash && !confirm('This song already exists. Add it anyway?')) return;
   } catch (e) {
     console.warn('Duplicate check skipped:', e);
   }
@@ -354,16 +331,16 @@ async function publishSong(index) {
     saveSuggestions(suggestions);
     await pushRemoteSuggestions();
 
-    alert(`✅ "${suggestion.title}" by ${suggestion.artist} added to your library!`);
+    alert(`✅ "${suggestion.title}" published to Firestore!`);
     loadSuggestions();
   } catch (error) {
-    console.error('Error:', error);
+    console.error('Publish error:', error);
     alert('❌ Error: ' + error.message);
   }
 }
 
 function rejectSong(index) {
-  if (!confirm('Mark this suggestion as rejected?')) return;
+  if (!confirm('Reject this suggestion?')) return;
   const suggestions = getSuggestions();
   if (!suggestions[index]) return;
   suggestions[index].status = 'rejected';
@@ -382,7 +359,7 @@ function restoreSuggestion(index) {
 }
 
 function deleteSuggestion(index) {
-  if (!confirm('Delete this suggestion permanently?')) return;
+  if (!confirm('Delete permanently?')) return;
   const suggestions = getSuggestions();
   suggestions.splice(index, 1);
   saveSuggestions(suggestions);
@@ -390,7 +367,7 @@ function deleteSuggestion(index) {
   loadSuggestions();
 }
 
-// ---------- backup import / export ----------
+// ---------- backup ----------
 
 function exportSuggestions() {
   const data = JSON.stringify(getSuggestions(), null, 2);
@@ -410,7 +387,7 @@ function importSuggestions(event) {
   reader.onload = () => {
     try {
       const incoming = JSON.parse(reader.result);
-      if (!Array.isArray(incoming)) throw new Error('Not a JSON array.');
+      if (!Array.isArray(incoming)) throw new Error('Not a JSON array');
       const local = getSuggestions();
       let added = 0;
       for (const item of incoming) {
@@ -422,9 +399,9 @@ function importSuggestions(event) {
       saveSuggestions(local);
       pushRemoteSuggestions();
       loadSuggestions();
-      alert(`✅ Imported ${added} new suggestion(s).`);
+      alert(`✅ Imported ${added} suggestion(s)`);
     } catch (e) {
-      alert('❌ Could not read that backup file: ' + e.message);
+      alert('❌ Import failed: ' + e.message);
     } finally {
       event.target.value = '';
     }
@@ -486,15 +463,9 @@ function formatDate(dateString) {
   if (!dateString) return '';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-// Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
   updateSuggestionCount();
 });

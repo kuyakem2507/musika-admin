@@ -4,11 +4,46 @@
 // Part 2: Receive song suggestions from the public web form
 //         (./suggest-site/suggest.html), review them, and
 //         publish approved ones into the library.
+// ✅ FEATURE: Auto-convert GitHub links → raw.githubusercontent.com
 // ============================================================
 
 // Initialize Firebase — READ FROM CONFIG
 firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
+
+// ============================================================
+// 🔗 SMART LINK CONVERTER — THE MAGIC HAPPENS HERE
+// ============================================================
+
+function convertToRawUrl(url) {
+  let result = String(url || '').trim();
+  
+  // If empty — return as-is
+  if (!result) return '';
+  
+  // ✅ Already a raw link — return unchanged
+  if (result.includes('raw.githubusercontent.com')) {
+    return result;
+  }
+  
+  // ✅ GitHub webpage link → convert automatically
+  // Example: https://github.com/user/repo/blob/main/file.mp3
+  // Becomes: https://raw.githubusercontent.com/user/repo/main/file.mp3
+  if (result.includes('github.com') && result.includes('/blob/')) {
+    result = result
+      .replace(/github\.com/, 'raw.githubusercontent.com')
+      .replace('/blob/', '/');
+    return result;
+  }
+  
+  // Return unchanged if format not recognized
+  return result;
+}
+
+function isValidAudioUrl(url) {
+  const converted = convertToRawUrl(url);
+  return converted.includes('raw.githubusercontent.com');
+}
 
 // ============================================================
 // 1. ADD SONG TO FIRESTORE
@@ -17,7 +52,7 @@ async function addSong() {
   const title = document.getElementById('title').value.trim();
   const artist = document.getElementById('artist').value.trim();
   const durationInput = document.getElementById('duration').value;
-  const audioUrl = document.getElementById('audioUrl').value.trim();
+  let audioUrl = document.getElementById('audioUrl').value.trim();
   const messageBox = document.getElementById('songMsg');
   const submitBtn = document.getElementById('submitBtn');
 
@@ -28,9 +63,18 @@ async function addSong() {
     return;
   }
 
-  if (!isRawAudioUrl(audioUrl)) {
-    showMessage(messageBox, '⚠️ Audio URL must be a raw.githubusercontent.com link!', 'error');
+  // ✅ Auto-convert before validation
+  const originalUrl = audioUrl;
+  audioUrl = convertToRawUrl(audioUrl);
+
+  if (!isValidAudioUrl(audioUrl)) {
+    showMessage(messageBox, '⚠️ Please paste a GitHub file link OR a raw link!', 'error');
     return;
+  }
+
+  // ✅ Notify user if conversion happened
+  if (originalUrl !== audioUrl) {
+    console.log('🔗 Auto-converted link:', audioUrl);
   }
 
   try {
@@ -272,7 +316,7 @@ function renderSuggestions(suggestions) {
       } else {
         actions = `
         <div class="action-row">
-          <input type="text" id="audio-${index}" placeholder="Paste GitHub RAW audio link..." value="${escapeHtml(s.audioUrl || '')}">
+          <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
           <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
           <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
@@ -306,14 +350,19 @@ async function publishSong(index) {
   if (!suggestion) return;
 
   const audioUrlInput = document.getElementById(`audio-${index}`);
-  const audioUrl = (audioUrlInput?.value || '').trim();
+  let audioUrl = (audioUrlInput?.value || '').trim();
 
   if (!audioUrl) {
-    alert('⚠️ Paste the GitHub RAW audio link first!');
+    alert('⚠️ Paste a GitHub link first!');
     return;
   }
-  if (!isRawAudioUrl(audioUrl)) {
-    alert('⚠️ Must be a raw.githubusercontent.com link!');
+
+  // ✅ Auto-convert the link
+  const originalUrl = audioUrl;
+  audioUrl = convertToRawUrl(audioUrl);
+
+  if (!isValidAudioUrl(audioUrl)) {
+    alert('⚠️ Please paste a valid GitHub file link!');
     return;
   }
 
@@ -423,65 +472,3 @@ function importSuggestions(event) {
 }
 
 // ---------- auto refresh ----------
-
-function startAutoRefresh() {
-  stopAutoRefresh();
-  autoRefreshTimer = setInterval(() => {
-    if (document.getElementById('suggestions')?.classList.contains('active')) {
-      syncRemoteSuggestions();
-    }
-  }, 20000);
-}
-
-function stopAutoRefresh() {
-  if (autoRefreshTimer) {
-    clearInterval(autoRefreshTimer);
-    autoRefreshTimer = null;
-  }
-}
-
-// ============================================================
-// HELPERS
-// ============================================================
-
-function generateId() {
-  return Math.random().toString(36).substring(2, 15);
-}
-
-function isRawAudioUrl(url) {
-  return String(url || '').includes('raw.githubusercontent.com');
-}
-
-function showMessage(element, text, type) {
-  element.textContent = text;
-  element.className = `message ${type}`;
-  element.style.display = 'block';
-}
-
-function setSyncStatus(text, kind) {
-  const el = document.getElementById('syncStatus');
-  if (!el) return;
-  el.textContent = text;
-  el.className = 'sync-status' + (kind ? ' ' + kind : '');
-}
-
-function escapeHtml(text) {
-  if (!text) return '';
-  const div = document.createElement('div');
-  div.textContent = String(text);
-  return div.innerHTML;
-}
-
-function formatDate(dateString) {
-  if (!dateString) return '';
-  const date = new Date(dateString);
-  if (isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  updateSuggestionCount();
-  if (document.getElementById('suggestions')?.classList.contains('active')) {
-    startAutoRefresh();
-  }
-});

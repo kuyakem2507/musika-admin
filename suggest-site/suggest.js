@@ -13,14 +13,15 @@
 
 // ── CONFIG ──────────────────────────────────────────────────
 // SYNC_MODE: 'npoint' (cross-device) or 'local' (this browser only).
-const SYNC_MODE = 'local';
+const SYNC_MODE = 'npoint';
+const NPOINT_BIN_URL = 'https://api.npoint.io/9e43c3f7dad348755864';
 
 // Only used when SYNC_MODE = 'npoint'.
 // Create a free bin at https://npoint.io (New bin → content "[]" → Save),
 // then paste its full URL here. It looks like:
 // https://api.npoint.io/1a2b3c4d5e6f
 // IMPORTANT: paste the same URL into musika-admin/config.js → npointBinUrl.
-const NPOINT_BIN_URL = '';
+
 // ── END CONFIG ───────────────────────────────────────────────
 
 const MAX_ITEMS = 300;

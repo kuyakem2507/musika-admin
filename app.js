@@ -1,7 +1,7 @@
 // ============================================================
 // MUSIKA ADMIN PANEL — app.js
 // ✅ FIXED: showMessage function signature mismatch
-// ✅ FEATURE: Auto-convert GitHub links → raw.githubusercontent.com
+// ✅ UPDATED: Now accepts BOTH /blob/ AND /raw/refs/heads/ link formats
 // ============================================================
 
 // Initialize Firebase — READ FROM CONFIG
@@ -9,17 +9,37 @@ firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
 
 // ============================================================
-// 🔗 SMART LINK CONVERTER
+// 🔗 SMART LINK CONVERTER — NOW SUPPORTS 3 FORMATS
 // ============================================================
 
 function convertToRawUrl(url) {
   let result = String(url || '').trim();
+  
+  // If empty — return as-is
   if (!result) return '';
-  if (result.includes('raw.githubusercontent.com')) return result;
-  if (result.includes('github.com') && result.includes('/blob/')) {
-    result = result.replace(/github\.com/, 'raw.githubusercontent.com').replace('/blob/', '/');
+  
+  // ✅ Already a raw link — return unchanged
+  if (result.includes('raw.githubusercontent.com')) {
     return result;
   }
+  
+  // ✅ Format 1: github.com/.../blob/main/ → convert to raw.githubusercontent.com
+  if (result.includes('github.com') && result.includes('/blob/')) {
+    result = result
+      .replace(/github\.com/, 'raw.githubusercontent.com')
+      .replace('/blob/', '/');
+    return result;
+  }
+  
+  // ✅ Format 2: github.com/.../raw/refs/heads/main/ → convert to raw.githubusercontent.com
+  if (result.includes('github.com') && result.includes('/raw/refs/heads/')) {
+    result = result
+      .replace(/github\.com/, 'raw.githubusercontent.com')
+      .replace('/raw/refs/heads/', '/');
+    return result;
+  }
+  
+  // Return unchanged if format not recognized
   return result;
 }
 
@@ -102,6 +122,10 @@ function resetSongForm() {
 
 const KEY_SUGGESTIONS = 'songSuggestions';
 const KEY_PENDING = 'musika_pending';
+const SUGGESTION_SYNC = {
+  mode: 'npoint',
+  npointBinUrl: ''
+};
 const SYNC_ENABLED =
   typeof SUGGESTION_SYNC !== 'undefined' &&
   SUGGESTION_SYNC.mode === 'npoint' &&
@@ -243,7 +267,7 @@ function renderSuggestions(suggestions) {
         <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
         <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
         <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
-        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
+        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
       </div>`;
     }
     return `<div class="suggestion-item">
@@ -376,7 +400,7 @@ function stopAutoRefresh() {
 }
 
 // ============================================================
-// ✅ HELPER FUNCTIONS — NOW COMPLETE
+// ✅ HELPER FUNCTIONS
 // ============================================================
 
 function generateId() {

@@ -27,8 +27,6 @@ function convertToRawUrl(url) {
   }
   
   // ✅ GitHub webpage link → convert automatically
-  // Example: https://github.com/user/repo/blob/main/file.mp3
-  // Becomes: https://raw.githubusercontent.com/user/repo/main/file.mp3
   if (result.includes('github.com') && result.includes('/blob/')) {
     result = result
       .replace(/github\.com/, 'raw.githubusercontent.com')
@@ -100,8 +98,6 @@ async function addSong() {
   }
 }
 
-/// Shared by the manual Add Song form and the "Add to Library" button
-/// on each suggestion. Writes one document to the Firestore songs collection.
 async function saveSongToLibrary({ title, artist, duration, audioUrl }) {
   const songData = {
     id: generateId(),
@@ -128,7 +124,6 @@ function resetSongForm() {
 
 // ============================================================
 // 2. SUGGESTIONS
-//    Sources: localStorage + optional npoint.io sync
 // ============================================================
 
 const KEY_SUGGESTIONS = 'songSuggestions';
@@ -175,8 +170,6 @@ function updateSuggestionCount() {
   }
 }
 
-// ---------- dedupe ----------
-
 function suggestionKey(s) {
   return normalize(s.title) + '__' + normalize(s.artist);
 }
@@ -199,8 +192,6 @@ function sortNewestFirst(list) {
     return tb - ta;
   });
 }
-
-// ---------- remote (npoint.io) sync ----------
 
 async function syncRemoteSuggestions() {
   setSyncStatus('Checking shared suggestion list…', '');
@@ -261,8 +252,6 @@ async function pushRemoteSuggestions() {
     console.warn('Could not push:', error);
   }
 }
-
-// ---------- rendering ----------
 
 function loadSuggestions() {
   renderSuggestions(getSuggestions());
@@ -342,8 +331,6 @@ function renderSuggestions(suggestions) {
     .join('');
 }
 
-// ---------- actions ----------
-
 async function publishSong(index) {
   const suggestions = getSuggestions();
   const suggestion = suggestions[index];
@@ -357,7 +344,6 @@ async function publishSong(index) {
     return;
   }
 
-  // ✅ Auto-convert the link
   const originalUrl = audioUrl;
   audioUrl = convertToRawUrl(audioUrl);
 
@@ -429,8 +415,6 @@ function deleteSuggestion(index) {
   loadSuggestions();
 }
 
-// ---------- backup ----------
-
 function exportSuggestions() {
   const data = JSON.stringify(getSuggestions(), null, 2);
   const blob = new Blob([data], { type: 'application/json' });
@@ -471,4 +455,61 @@ function importSuggestions(event) {
   reader.readAsText(file);
 }
 
-// ---------- auto refresh ----------
+function startAutoRefresh() {
+  stopAutoRefresh();
+  autoRefreshTimer = setInterval(() => {
+    if (document.getElementById('suggestions')?.classList.contains('active')) {
+      syncRemoteSuggestions();
+    }
+  }, 20000);
+}
+
+function stopAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+}
+
+// ============================================================
+// ✅ MISSING HELPERS — NOW INCLUDED!
+// ============================================================
+
+function generateId() {
+  return Math.random().toString(36).substring(2, 15);
+}
+
+function showMessage(element, text, type) {
+  if (!element) return;
+  element.textContent = text;
+  element.className = `message ${type}`;
+  element.style.display = 'block';
+}
+
+function setSyncStatus(text, kind) {
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'sync-status' + (kind ? ' ' + kind : '');
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = String(text);
+  return div.innerHTML;
+}
+
+function formatDate(dateString) {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  updateSuggestionCount();
+  if (document.getElementById('suggestions')?.classList.contains('active')) {
+    startAutoRefresh();
+  }
+});

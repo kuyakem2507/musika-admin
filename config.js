@@ -32,6 +32,7 @@ const firebaseConfig = {
 // ==============================================
 
 const SUGGESTION_SYNC = {
-  mode: 'local', // 'npoint' | 'local'
-  npointBinUrl: '' // e.g. 'https://api.npoint.io/1a2b3c4d5e6f'
+  mode: 'npoint', // 'npoint' | 'local'
+  npointBinUrl: 'https://api.npoint.io/9e43c3f7dad348755864', // e.g. 'https://api.npoint.io/1a2b3c4d5e6f'
+
 };

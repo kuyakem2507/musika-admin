@@ -7,8 +7,7 @@
 // ============================================================
 
 // Initialize Firebase — READ FROM CONFIG
-const firebaseConfig = window.FIREBASE_CONFIG || {};
-firebase.initializeApp(firebaseConfig);
+firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
 
 // ============================================================
@@ -85,12 +84,11 @@ function resetSongForm() {
 
 // ============================================================
 // 2. SUGGESTIONS
-//    Sources, in order:
-//      a. localStorage 'songSuggestions'
-//      b. remote JSON bin (npoint.io)
+//    Sources: localStorage + optional npoint.io sync
 // ============================================================
 
 const KEY_SUGGESTIONS = 'songSuggestions';
+const KEY_PENDING = 'musika_pending';
 const SYNC_ENABLED =
   typeof SUGGESTION_SYNC !== 'undefined' &&
   SUGGESTION_SYNC.mode === 'npoint' &&
@@ -100,7 +98,22 @@ let autoRefreshTimer = null;
 
 function getSuggestions() {
   const stored = JSON.parse(localStorage.getItem(KEY_SUGGESTIONS) || '[]');
-  return sortNewestFirst(stored);
+  const pending = JSON.parse(localStorage.getItem(KEY_PENDING) || '[]');
+
+  let merged = stored.slice();
+  let addedNew = false;
+
+  for (const p of pending) {
+    if (p && p.title && p.artist && !suggestionExists(merged, p)) {
+      merged.unshift(p);
+      addedNew = true;
+    }
+  }
+
+  if (pending.length) localStorage.removeItem(KEY_PENDING);
+  if (addedNew || pending.length) saveSuggestions(merged);
+
+  return sortNewestFirst(merged);
 }
 
 function saveSuggestions(suggestions) {
@@ -149,7 +162,7 @@ async function syncRemoteSuggestions() {
   setSyncStatus('Checking shared suggestion list…', '');
   if (!SYNC_ENABLED) {
     setSyncStatus(
-      'Local mode only.',
+      'Local mode: suggestions stay in this browser.',
       'offline'
     );
     return;
@@ -174,11 +187,11 @@ async function syncRemoteSuggestions() {
     }
 
     const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatus(`✅ Synced at ${time}.`, 'online');
+    setSyncStatus(`✅ Synced at ${time}`, 'online');
     renderSuggestions(getSuggestions());
   } catch (error) {
     console.warn('Remote sync failed:', error);
-    setSyncStatus('⚠️ Offline — showing local suggestions.', 'offline');
+    setSyncStatus('⚠️ Offline — showing local suggestions', 'offline');
   }
 }
 
@@ -468,4 +481,7 @@ function formatDate(dateString) {
 
 document.addEventListener('DOMContentLoaded', () => {
   updateSuggestionCount();
+  if (document.getElementById('suggestions')?.classList.contains('active')) {
+    startAutoRefresh();
+  }
 });

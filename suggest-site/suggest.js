@@ -4,17 +4,15 @@
 //
 // Where a suggestion is saved:
 //   1. 'musika_pending'  — offline backup in this browser (always saved).
-//   2. 'songSuggestions'  — admin panel bridge when BOTH pages are hosted
-//                           on the same origin (e.g. same GitHub Pages repo).
+//   2. 'songSuggestions' — admin panel bridge when BOTH pages are hosted
+//                          on the same origin (e.g. same GitHub Pages repo).
 //   3. Shared npoint.io bin (optional, SYNC_MODE = 'npoint') — a free JSON
 //      list so a suggestion submitted on any phone shows up on any device
-//      where you open the admin panel. This replaces the old plan that used
-//      a raw.githubusercontent.com JSON file, because raw GitHub links are
-//      read-only and cannot receive submitted data.
+//      where you open the admin panel.
 // ============================================================
 
 // ── CONFIG ──────────────────────────────────────────────────
-// SYNC_MODE: 'npoint' (recommended, cross-device) or 'local' (this browser only).
+// SYNC_MODE: 'npoint' (cross-device) or 'local' (this browser only).
 const SYNC_MODE = 'local';
 
 // Only used when SYNC_MODE = 'npoint'.

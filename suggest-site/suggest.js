@@ -3,26 +3,35 @@
 // Lives next to suggest.html. Host both files on GitHub Pages.
 //
 // Where a suggestion is saved:
-//   1. 'musika_pending'  — offline backup in this browser (always saved).
-//   2. 'songSuggestions' — admin panel bridge when BOTH pages are hosted
-//                          on the same origin (e.g. same GitHub Pages repo).
-//   3. Shared npoint.io bin (optional, SYNC_MODE = 'npoint') — a free JSON
-//      list so a suggestion submitted on any phone shows up on any device
-//      where you open the admin panel.
+//   1. Firestore `suggestions` collection (primary, cross-device).
+//      The web admin panel listens to this collection live, so a
+//      suggestion submitted on a phone appears on the admin's screen
+//      within seconds. Requires the `suggestions` block in
+//      musika_app/firestore.rules to be published.
+//   2. `musika_pending` — offline backup in this browser (always saved).
+//   3. `songSuggestions` — admin panel bridge when BOTH pages are open
+//      in the same browser on the same origin (offline fallback).
 // ============================================================
 
-// ── CONFIG ──────────────────────────────────────────────────
-// SYNC_MODE: 'npoint' (cross-device) or 'local' (this browser only).
-const SYNC_MODE = 'npoint';
-const NPOINT_BIN_URL = 'https://api.npoint.io/9e43c3f7dad348755864';
+// ── Firebase init (config comes from ../config.js) ─────────
+let formDb = null;
+try {
+  if (typeof firebase !== 'undefined' &&
+      typeof FIREBASE_CONFIG !== 'undefined' &&
+      FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) {
+    const app = (firebase.apps && firebase.apps.length)
+      ? firebase.apps[0]
+      : firebase.initializeApp(FIREBASE_CONFIG);
+    formDb = app.firestore();
+  } else {
+    console.warn('Firebase config missing (../config.js) — suggestions will only be saved locally.');
+  }
+} catch (error) {
+  console.warn('Firestore init failed; suggestion will be saved locally only.', error);
+}
 
-// Only used when SYNC_MODE = 'npoint'.
-// Create a free bin at https://npoint.io (New bin → content "[]" → Save),
-// then paste its full URL here. It looks like:
-// https://api.npoint.io/1a2b3c4d5e6f
-// IMPORTANT: paste the same URL into musika-admin/config.js → npointBinUrl.
-
-// ── END CONFIG ───────────────────────────────────────────────
+const SUGGESTIONS_COLLECTION =
+  (typeof SUGGESTION_SYNC !== 'undefined' && SUGGESTION_SYNC.collection) || 'suggestions';
 
 const MAX_ITEMS = 300;
 
@@ -95,9 +104,16 @@ async function submitSuggestion() {
     //    on the same GitHub Pages site as this form).
     bridgeToAdminPanel(suggestion);
 
-    // 3) Optional cross-device shared list.
-    if (SYNC_MODE === 'npoint' && NPOINT_BIN_URL) {
-      await pushToSharedBin(suggestion);
+    // 3) Primary: shared Firestore collection (cross-device, live in admin).
+    const pushed = await pushToFirestore(suggestion);
+    if (pushed === 'duplicate') {
+      showMessage('✅ This song was already suggested — thanks anyway!', 'info');
+      return;
+    }
+    if (pushed === 'failed') {
+      // Kept in the local backups above; the admin can still see it if the
+      // form and admin share this browser. Nothing else to do here.
+      console.warn('Firestore write failed; suggestion kept in local backups.');
     }
 
     // Show success screen.
@@ -112,7 +128,37 @@ async function submitSuggestion() {
   }
 }
 
-// ── Storage helpers ─────────────────────────────────────────
+// ── Firestore (shared, cross-device) ───────────────────────
+
+/// Returns 'saved' | 'duplicate' | 'failed' | 'disabled'.
+async function pushToFirestore(suggestion) {
+  if (!formDb) return 'disabled';
+  try {
+    // Duplicate check against the shared list (title + normalized artist).
+    const snap = await formDb
+      .collection(SUGGESTIONS_COLLECTION)
+      .where('title', '==', suggestion.title)
+      .get();
+    const duplicate = snap.docs.some(
+      (doc) => normalizeText(doc.data().artist) === normalizeText(suggestion.artist)
+    );
+    if (duplicate) return 'duplicate';
+
+    await formDb.collection(SUGGESTIONS_COLLECTION).add({
+      title: suggestion.title,
+      artist: suggestion.artist,
+      suggestedBy: suggestion.suggestedBy,
+      status: 'pending',
+      suggestedAt: suggestion.suggestedAt,
+    });
+    return 'saved';
+  } catch (error) {
+    console.warn('Could not write suggestion to Firestore:', error);
+    return 'failed';
+  }
+}
+
+// ── Local storage helpers (offline fallback) ───────────────
 
 function saveToLocalBackup(suggestion) {
   const local = JSON.parse(localStorage.getItem('musika_pending') || '[]');
@@ -140,47 +186,6 @@ function alreadyQueued(suggestion) {
          keys('songSuggestions').includes(suggestion.id);
 }
 
-// ── Shared npoint.io bin ─────────────────────────────────────
-
-async function pushToSharedBin(suggestion) {
-  let existing = [];
-  try {
-    const res = await fetch(NPOINT_BIN_URL);
-    if (res.ok) existing = await res.json();
-    if (!Array.isArray(existing)) existing = [];
-  } catch (e) {
-    console.warn('Could not read shared bin; saving locally for now.', e);
-    return;
-  }
-
-  // Reject duplicates against the shared list too.
-  if (existing.some((s) => suggestionKey(s.title, s.artist) === suggestion.id)) {
-    showMessage('✅ This song was already suggested — thanks anyway!', 'info');
-    return;
-  }
-
-  existing.unshift(suggestion);
-
-  try {
-    const body = JSON.stringify(existing.slice(0, MAX_ITEMS));
-    let res = await fetch(NPOINT_BIN_URL, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-    if (!res.ok) {
-      res = await fetch(NPOINT_BIN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
-    }
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  } catch (e) {
-    console.warn('Shared bin update failed; local backup kept.', e);
-  }
-}
-
 // ── UI helpers ───────────────────────────────────────────────
 
 function showMessage(text, type) {
@@ -189,8 +194,11 @@ function showMessage(text, type) {
   messageBox.style.display = 'block';
 }
 
+function normalizeText(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 /// Same normalization as the admin panel: lowercase, letters/digits only.
 function suggestionKey(title, artist) {
-  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-  return norm(title) + '__' + norm(artist);
+  return normalizeText(title) + '__' + normalizeText(artist);
 }

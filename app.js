@@ -1,20 +1,16 @@
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js  (v3 — fixed)
+// MUSIKA ADMIN PANEL — app.js  (v4 — Firestore suggestions)
 // Part 1: Add songs to the Firestore "songs" library.
-// Part 2: Receive song suggestions, review them, and publish
-//         approved ones into the library.
-// ✅ FIXES:
-//   - Removed duplicate "SUGGESTION_SYNC" declaration that
-//     crashed the whole script (ReferenceError: addSong undefined).
-//   - Robust auto-converter for EVERY GitHub link format:
-//       * raw.githubusercontent.com/...            (kept as-is)
-//       * github.com/owner/repo/blob/main/file    -> raw
-//       * github.com/owner/repo/raw/main/file     -> raw
-//       * github.com/owner/repo/raw/refs/heads/main/file -> raw
-//       * github.com/owner/repo/blob/refs/heads/main/file -> raw
-//   - Live preview of the converted link under the URL box.
-//   - Firestore init is guarded so a missing config never
-//     breaks the page.
+// Part 2: Receive song suggestions from the public web form via the
+//         Firestore `suggestions` collection (live listener), review
+//         them, and publish approved ones into the library.
+// ✅ Changes vs v3:
+//   - Suggestions live in Firestore (cross-device, real-time) instead
+//     of the npoint.io bin, whose public write API is unavailable.
+//   - publish / reject / restore / delete write the status back to the
+//     suggestion's Firestore document.
+//   - Firestore init guarded; missing config never breaks the page.
+//   - Robust auto-converter for every GitHub link format.
 // ============================================================
 
 // ------------------------------------------------------------
@@ -34,11 +30,8 @@ try {
   console.error('❌ Firebase init failed:', error);
 }
 
-// SUGGESTION_SYNC comes from config.js (declared ONCE there only).
-const SYNC_ENABLED =
-  typeof SUGGESTION_SYNC !== 'undefined' &&
-  SUGGESTION_SYNC.mode === 'npoint' &&
-  SUGGESTION_SYNC.npointBinUrl;
+const SUGGESTIONS_COLLECTION =
+  (typeof SUGGESTION_SYNC !== 'undefined' && SUGGESTION_SYNC.collection) || 'suggestions';
 
 // ============================================================
 // 🔗 SMART LINK CONVERTER — accepts every GitHub link style
@@ -48,7 +41,6 @@ function convertToRawUrl(url) {
   let raw = String(url || '').trim();
   if (!raw) return '';
 
-  // ✅ Already a direct raw download link — keep unchanged
   if (/^https?:\/\/raw\.githubusercontent\.com\//i.test(raw)) {
     return raw;
   }
@@ -59,7 +51,6 @@ function convertToRawUrl(url) {
 
     if (host === 'github.com') {
       const parts = u.pathname.split('/').filter(Boolean);
-      // Expected shape: owner / repo / blob|raw / ref... / file path...
       if (parts.length >= 4 && (parts[2] === 'blob' || parts[2] === 'raw')) {
         const owner = parts[0];
         const repo = parts[1];
@@ -67,11 +58,9 @@ function convertToRawUrl(url) {
         let ref;
         let filePathStart;
         if (parts[3] === 'refs' && (parts[4] === 'heads' || parts[4] === 'tags')) {
-          // e.g. /raw/refs/heads/main/song.m4a
           ref = parts[3] + '/' + parts[4] + '/' + parts[5];
           filePathStart = 6;
         } else {
-          // e.g. /blob/main/song.m4a  or  /raw/main/song.m4a
           ref = parts[3];
           filePathStart = 4;
         }
@@ -86,7 +75,6 @@ function convertToRawUrl(url) {
         }
       }
 
-      // Fallback: GitHub's own ?raw=true redirect works for blob pages
       if (parts[2] === 'blob' || parts[2] === 'raw') {
         u.searchParams.set('raw', 'true');
         return u.toString();
@@ -101,9 +89,7 @@ function convertToRawUrl(url) {
 
 function isValidAudioUrl(url) {
   const converted = convertToRawUrl(url);
-  // Direct raw link
   if (converted.includes('raw.githubusercontent.com')) return true;
-  // GitHub blob/raw page links also work (via ?raw=true redirect)
   return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|raw)\//i.test(String(url || ''));
 }
 
@@ -133,9 +119,7 @@ async function addSong() {
     return;
   }
 
-  // ✅ Auto-convert BEFORE validation
   audioUrl = convertToRawUrl(audioUrl);
-  console.log('🔗 Converted URL:', audioUrl);
 
   if (!isValidAudioUrl(audioUrl)) {
     showMessage(
@@ -184,8 +168,7 @@ async function saveSongToLibrary({ title, artist, duration, audioUrl }) {
 }
 
 function resetSongForm() {
-  const fields = ['title', 'artist', 'duration', 'audioUrl'];
-  fields.forEach((id) => {
+  ['title', 'artist', 'duration', 'audioUrl'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -197,7 +180,6 @@ function resetSongForm() {
   }, 4000);
 }
 
-// Live preview: show the converted link under the Add Song URL box
 function bindUrlPreview() {
   const input = document.getElementById('audioUrl');
   const preview = document.getElementById('convertedPreview');
@@ -216,19 +198,27 @@ function bindUrlPreview() {
 
 // ============================================================
 // 2. SUGGESTIONS
+//    Primary source: Firestore `suggestions` collection (live listener).
+//    Offline fallback: localStorage 'songSuggestions' + 'musika_pending'
+//    (shared when the form and admin panel are open in the same browser).
 // ============================================================
 
 const KEY_SUGGESTIONS = 'songSuggestions';
 const KEY_PENDING = 'musika_pending';
 
 let autoRefreshTimer = null;
+let suggestionUnsub = null;
+let latestRemoteDocs = [];
 
 function getSuggestions() {
   const stored = JSON.parse(localStorage.getItem(KEY_SUGGESTIONS) || '[]');
   const pending = JSON.parse(localStorage.getItem(KEY_PENDING) || '[]');
+
   let merged = stored.slice();
   for (const p of pending) {
-    if (p && p.title && p.artist && !suggestionExists(merged, p)) merged.unshift(p);
+    if (p && p.title && p.artist && !suggestionExists(merged, p)) {
+      merged.unshift(p);
+    }
   }
   if (pending.length) localStorage.removeItem(KEY_PENDING);
   saveSuggestions(merged);
@@ -250,6 +240,8 @@ function updateSuggestionCount() {
   }
 }
 
+// ---------- dedupe ----------
+
 function suggestionKey(s) {
   return normalize(s.title) + '__' + normalize(s.artist);
 }
@@ -259,7 +251,8 @@ function normalize(text) {
 }
 
 function suggestionExists(list, candidate) {
-  return list.some((s) => suggestionKey(s) === suggestionKey(candidate));
+  const key = suggestionKey(candidate);
+  return list.some((s) => suggestionKey(s) === key);
 }
 
 function sortNewestFirst(list) {
@@ -270,125 +263,197 @@ function sortNewestFirst(list) {
   });
 }
 
-async function syncRemoteSuggestions() {
-  setSyncStatus('Checking shared suggestion list…', '');
-  if (!SYNC_ENABLED) {
-    setSyncStatus('Local mode: suggestions stay in this browser.', 'offline');
+// ---------- Firestore live sync ----------
+
+function startSuggestionListener() {
+  if (!db) {
+    setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
     return;
   }
+  if (suggestionUnsub) return;
+  setSyncStatus('Listening for new suggestions…', '');
   try {
-    const res = await fetch(SUGGESTION_SYNC.npointBinUrl);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const remote = await res.json();
-    if (!Array.isArray(remote)) throw new Error('Not a JSON array');
-    const local = getSuggestions();
-    let changed = false;
-    for (const item of remote) {
-      if (item && item.title && item.artist && !suggestionExists(local, item)) {
-        local.unshift(item);
-        changed = true;
+    suggestionUnsub = db.collection(SUGGESTIONS_COLLECTION).onSnapshot(
+      (snap) => {
+        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        mergeRemoteDocs(latestRemoteDocs);
+        const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        setSyncStatus(`🟢 Live — synced at ${time}`, 'online');
+      },
+      (error) => {
+        console.warn('Suggestions listener error:', error);
+        setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
+        renderSuggestions(getSuggestions());
       }
-    }
-    if (changed) { saveSuggestions(local); await pushRemoteSuggestions(); }
-    const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatus(`✅ Synced at ${time}`, 'online');
-    renderSuggestions(getSuggestions());
+    );
   } catch (error) {
-    console.warn('Remote sync failed:', error);
-    setSyncStatus('⚠️ Offline — showing local suggestions', 'offline');
+    console.warn('Could not start suggestions listener:', error);
+    setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
   }
 }
 
-async function pushRemoteSuggestions() {
-  if (!SYNC_ENABLED) return;
-  const list = getSuggestions();
-  try {
-    const body = JSON.stringify(list);
-    let res = await fetch(SUGGESTION_SYNC.npointBinUrl, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body,
-    });
-    if (!res.ok) res = await fetch(SUGGESTION_SYNC.npointBinUrl, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  } catch (error) {
-    console.warn('Could not push:', error);
+function stopSuggestionListener() {
+  if (suggestionUnsub) {
+    try { suggestionUnsub(); } catch (e) { /* noop */ }
+    suggestionUnsub = null;
   }
 }
+
+/// Merge remote Firestore documents over the local list by title+artist key.
+function mergeRemoteDocs(remoteDocs) {
+  const local = JSON.parse(localStorage.getItem(KEY_SUGGESTIONS) || '[]');
+  const pending = JSON.parse(localStorage.getItem(KEY_PENDING) || '[]');
+
+  let merged = local.slice();
+  for (const p of pending) {
+    if (p && p.title && p.artist && !suggestionExists(merged, p)) merged.unshift(p);
+  }
+  if (pending.length) localStorage.removeItem(KEY_PENDING);
+
+  for (const r of remoteDocs) {
+    if (!r || !r.title || !r.artist) continue;
+    const idx = merged.findIndex((s) => suggestionKey(s) === suggestionKey(r));
+    if (idx >= 0) {
+      merged[idx] = { ...merged[idx], ...r };
+    } else {
+      merged.unshift(r);
+    }
+  }
+
+  const sorted = sortNewestFirst(merged);
+  localStorage.setItem(KEY_SUGGESTIONS, JSON.stringify(sorted));
+  updateSuggestionCount();
+  renderSuggestions(sorted);
+  return sorted;
+}
+
+async function patchRemoteSuggestion(suggestion, patch) {
+  if (!db || !suggestion || !suggestion.id) return;
+  try {
+    await db.collection(SUGGESTIONS_COLLECTION).doc(suggestion.id).update(patch);
+  } catch (error) {
+    console.warn('Could not update suggestion status in Firestore:', error);
+  }
+}
+
+async function deleteRemoteSuggestion(suggestion) {
+  if (!db || !suggestion || !suggestion.id) return;
+  try {
+    await db.collection(SUGGESTIONS_COLLECTION).doc(suggestion.id).delete();
+  } catch (error) {
+    console.warn('Could not delete suggestion from Firestore:', error);
+  }
+}
+
+// ---------- render / load ----------
 
 function loadSuggestions() {
   renderSuggestions(getSuggestions());
-  syncRemoteSuggestions();
+  startSuggestionListener();
 }
 
 function refreshSuggestions() {
   const btn = document.getElementById('refreshBtn');
   if (btn) { btn.disabled = true; btn.textContent = '⟳ Syncing…'; }
+
   renderSuggestions(getSuggestions());
-  syncRemoteSuggestions().finally(() => {
+  startSuggestionListener();
+
+  const finish = () => {
     if (btn) { btn.disabled = false; btn.textContent = '⟳ Refresh'; }
-  });
+  };
+
+  if (db) {
+    db.collection(SUGGESTIONS_COLLECTION).get()
+      .then((snap) => {
+        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        mergeRemoteDocs(latestRemoteDocs);
+        const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        setSyncStatus(`🟢 Live — synced at ${time}`, 'online');
+      })
+      .catch((error) => {
+        console.warn('Manual refresh failed:', error);
+        setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
+      })
+      .finally(finish);
+  } else {
+    setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
+    finish();
+  }
 }
 
 function renderSuggestions(suggestions) {
   const list = document.getElementById('suggestionList');
   if (!list) return;
-  if (!suggestions.length) {
-    list.innerHTML = '<div class="empty-state">📭 No suggestions yet. When users suggest songs from your app, they\'ll appear here!</div>';
+
+  if (!suggestions || !suggestions.length) {
+    list.innerHTML =
+      '<div class="empty-state">📭 No suggestions yet. When users suggest songs from your app, they\'ll appear here!</div>';
     return;
   }
-  list.innerHTML = suggestions.map((s, index) => {
-    const badge = s.status === 'done'
-      ? '<span class="suggestion-status done">✅ Added</span>'
-      : s.status === 'rejected'
-      ? '<span class="suggestion-status rejected">❌ Rejected</span>'
-      : '<span class="suggestion-status">⏳ Pending</span>';
-    let actions = '';
-    if (s.status === 'done') {
-      actions = s.audioUrl
-        ? `<div class="suggestion-meta">✅ Added: <a href="${escapeHtml(s.audioUrl)}" target="_blank" rel="noopener" style="color:#667eea">${escapeHtml(s.audioUrl)}</a></div>`
-        : '<div class="suggestion-meta">✅ Added to library.</div>';
-    } else if (s.status === 'rejected') {
-      actions = `<div class="action-row">
-        <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Restore</button>
-        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
-      </div>`;
-    } else {
-      actions = `<div class="action-row">
-        <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
-        <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
-        <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
-        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
-      </div>`;
-    }
-    return `<div class="suggestion-item">
-      <div class="suggestion-header">
-        <div>
-          <div class="suggestion-title">🎵 ${escapeHtml(s.title)}</div>
-          <div class="suggestion-meta">by ${escapeHtml(s.artist)}</div>
-          <div class="suggestion-meta">
-            ${s.suggestedBy ? 'From: ' + escapeHtml(s.suggestedBy) : 'Anonymous'}
-            • ${formatDate(s.suggestedAt)}
+
+  list.innerHTML = suggestions
+    .map((s, index) => {
+      const badge =
+        s.status === 'done'
+          ? '<span class="suggestion-status done">✅ Added</span>'
+          : s.status === 'rejected'
+          ? '<span class="suggestion-status rejected">❌ Rejected</span>'
+          : '<span class="suggestion-status">⏳ Pending</span>';
+
+      let actions = '';
+      if (s.status === 'done') {
+        actions = s.audioUrl
+          ? `<div class="suggestion-meta">✅ Added: <a href="${escapeHtml(s.audioUrl)}" target="_blank" rel="noopener" style="color:#667eea">${escapeHtml(s.audioUrl)}</a></div>`
+          : '<div class="suggestion-meta">✅ Added to library.</div>';
+      } else if (s.status === 'rejected') {
+        actions = `<div class="action-row">
+          <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Restore</button>
+          <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
+        </div>`;
+      } else {
+        actions = `<div class="action-row">
+          <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
+          <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
+          <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
+          <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
+        </div>`;
+      }
+
+      return `<div class="suggestion-item">
+        <div class="suggestion-header">
+          <div>
+            <div class="suggestion-title">🎵 ${escapeHtml(s.title)}</div>
+            <div class="suggestion-meta">by ${escapeHtml(s.artist)}</div>
+            <div class="suggestion-meta">
+              ${s.suggestedBy ? 'From: ' + escapeHtml(s.suggestedBy) : 'Anonymous'}
+              • ${formatDate(s.suggestedAt)}
+            </div>
           </div>
+          ${badge}
         </div>
-        ${badge}
-      </div>
-      ${actions}
-    </div>`;
-  }).join('');
+        ${actions}
+      </div>`;
+    })
+    .join('');
 }
+
+// ---------- actions ----------
 
 async function publishSong(index) {
   const suggestions = getSuggestions();
   const suggestion = suggestions[index];
   if (!suggestion) return;
+
   const audioUrlInput = document.getElementById(`audio-${index}`);
   let audioUrl = (audioUrlInput ? audioUrlInput.value : '').trim();
 
-  if (!audioUrl) { alert('⚠️ Paste a GitHub file link first (any GitHub link works — it auto-converts).'); return; }
+  if (!audioUrl) {
+    alert('⚠️ Paste a GitHub file link first (any GitHub link works — it auto-converts).');
+    return;
+  }
 
   audioUrl = convertToRawUrl(audioUrl);
-  console.log('🔗 Publish converted URL:', audioUrl);
 
   if (!isValidAudioUrl(audioUrl)) {
     alert('⚠️ Please paste a valid GitHub file link (blob/raw/raw.githubusercontent all work).');
@@ -397,20 +462,31 @@ async function publishSong(index) {
 
   try {
     if (db) {
-      const snap = await db.collection('songs').where('title', '==', suggestion.title).get();
-      const clash = snap.docs.some(d => normalize(d.data().artist) === normalize(suggestion.artist));
-      if (clash && !confirm('This song already exists. Add it anyway?')) return;
+      const snap = await db
+        .collection('songs')
+        .where('title', '==', suggestion.title)
+        .get();
+      const clash = snap.docs.some((doc) => normalize(doc.data().artist) === normalize(suggestion.artist));
+      if (clash && !confirm('This song already looks like it is in the library. Add it anyway?')) return;
     }
-  } catch (e) { console.warn('Duplicate check skipped:', e); }
+  } catch (e) {
+    console.warn('Duplicate check skipped:', e);
+  }
 
   try {
     await saveSongToLibrary({ title: suggestion.title, artist: suggestion.artist, duration: 0, audioUrl });
+
     suggestions[index].status = 'done';
     suggestions[index].audioUrl = audioUrl;
     suggestions[index].publishedAt = new Date().toISOString();
     saveSuggestions(suggestions);
-    await pushRemoteSuggestions();
-    alert(`✅ "${suggestion.title}" published to Firestore!`);
+    await patchRemoteSuggestion(suggestions[index], {
+      status: 'done',
+      audioUrl,
+      publishedAt: suggestions[index].publishedAt,
+    });
+
+    alert(`✅ "${suggestion.title}" by ${suggestion.artist} added to your library!`);
     loadSuggestions();
   } catch (error) {
     console.error('Publish error:', error);
@@ -419,12 +495,12 @@ async function publishSong(index) {
 }
 
 function rejectSong(index) {
-  if (!confirm('Reject this suggestion?')) return;
+  if (!confirm('Mark this suggestion as rejected?')) return;
   const suggestions = getSuggestions();
   if (!suggestions[index]) return;
   suggestions[index].status = 'rejected';
   saveSuggestions(suggestions);
-  pushRemoteSuggestions();
+  patchRemoteSuggestion(suggestions[index], { status: 'rejected' });
   loadSuggestions();
 }
 
@@ -433,18 +509,21 @@ function restoreSuggestion(index) {
   if (!suggestions[index]) return;
   suggestions[index].status = 'pending';
   saveSuggestions(suggestions);
-  pushRemoteSuggestions();
+  patchRemoteSuggestion(suggestions[index], { status: 'pending' });
   loadSuggestions();
 }
 
 function deleteSuggestion(index) {
-  if (!confirm('Delete permanently?')) return;
+  if (!confirm('Delete this suggestion permanently?')) return;
   const suggestions = getSuggestions();
-  suggestions.splice(index, 1);
+  if (!suggestions[index]) return;
+  const [removed] = suggestions.splice(index, 1);
   saveSuggestions(suggestions);
-  pushRemoteSuggestions();
+  deleteRemoteSuggestion(removed);
   loadSuggestions();
 }
+
+// ---------- backup import / export ----------
 
 function exportSuggestions() {
   const data = JSON.stringify(getSuggestions(), null, 2);
@@ -457,28 +536,42 @@ function exportSuggestions() {
   URL.revokeObjectURL(url);
 }
 
-function importSuggestions(event) {
+async function importSuggestions(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const incoming = JSON.parse(reader.result);
-      if (!Array.isArray(incoming)) throw new Error('Not a JSON array');
+      if (!Array.isArray(incoming)) throw new Error('Not a JSON array.');
       const local = getSuggestions();
       let added = 0;
       for (const item of incoming) {
         if (item && item.title && item.artist && !suggestionExists(local, item)) {
-          local.unshift({ status: 'pending', ...item });
+          const doc = { status: 'pending', ...item };
+          local.unshift(doc);
           added++;
+          // Push brand-new items to Firestore so they sync across devices.
+          if (db && !item.id) {
+            try {
+              await db.collection(SUGGESTIONS_COLLECTION).add({
+                title: doc.title,
+                artist: doc.artist,
+                suggestedBy: doc.suggestedBy || 'Anonymous',
+                status: 'pending',
+                suggestedAt: doc.suggestedAt || new Date().toISOString(),
+              });
+            } catch (e) {
+              console.warn('Imported item could not be pushed to Firestore:', e);
+            }
+          }
         }
       }
       saveSuggestions(local);
-      pushRemoteSuggestions();
       loadSuggestions();
-      alert(`✅ Imported ${added} suggestion(s)`);
+      alert(`✅ Imported ${added} new suggestion(s).`);
     } catch (e) {
-      alert('❌ Import failed: ' + e.message);
+      alert('❌ Could not read that backup file: ' + e.message);
     } finally {
       event.target.value = '';
     }
@@ -486,21 +579,26 @@ function importSuggestions(event) {
   reader.readAsText(file);
 }
 
+// ---------- auto refresh ----------
+
 function startAutoRefresh() {
   stopAutoRefresh();
   autoRefreshTimer = setInterval(() => {
     if (document.getElementById('suggestions')?.classList.contains('active')) {
-      syncRemoteSuggestions();
+      renderSuggestions(getSuggestions());
     }
   }, 20000);
 }
 
 function stopAutoRefresh() {
-  if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
 }
 
 // ============================================================
-// ✅ HELPER FUNCTIONS
+// HELPERS
 // ============================================================
 
 function generateId() {
@@ -532,13 +630,20 @@ function formatDate(dateString) {
   if (!dateString) return '';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
+// Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
   updateSuggestionCount();
   bindUrlPreview();
   if (document.getElementById('suggestions')?.classList.contains('active')) {
+    loadSuggestions();
     startAutoRefresh();
   }
 });

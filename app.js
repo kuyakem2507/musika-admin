@@ -1,91 +1,167 @@
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js  <-- add a space or "v2" here
-// ✅ NO DUPLICATES — Clean & Complete
+// MUSIKA ADMIN PANEL — app.js  (v3 — fixed)
+// Part 1: Add songs to the Firestore "songs" library.
+// Part 2: Receive song suggestions, review them, and publish
+//         approved ones into the library.
+// ✅ FIXES:
+//   - Removed duplicate "SUGGESTION_SYNC" declaration that
+//     crashed the whole script (ReferenceError: addSong undefined).
+//   - Robust auto-converter for EVERY GitHub link format:
+//       * raw.githubusercontent.com/...            (kept as-is)
+//       * github.com/owner/repo/blob/main/file    -> raw
+//       * github.com/owner/repo/raw/main/file     -> raw
+//       * github.com/owner/repo/raw/refs/heads/main/file -> raw
+//       * github.com/owner/repo/blob/refs/heads/main/file -> raw
+//   - Live preview of the converted link under the URL box.
+//   - Firestore init is guarded so a missing config never
+//     breaks the page.
+// ============================================================
+
+// ------------------------------------------------------------
+// Firebase — reads FIREBASE_CONFIG + SUGGESTION_SYNC from config.js
+// ------------------------------------------------------------
+let db = null;
+try {
+  if (typeof firebase !== 'undefined' &&
+      typeof FIREBASE_CONFIG !== 'undefined' &&
+      FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) {
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+  } else {
+    console.warn('⚠️ Firebase config missing (config.js) — Firestore features are disabled.');
+  }
+} catch (error) {
+  console.error('❌ Firebase init failed:', error);
+}
+
+// SUGGESTION_SYNC comes from config.js (declared ONCE there only).
+const SYNC_ENABLED =
+  typeof SUGGESTION_SYNC !== 'undefined' &&
+  SUGGESTION_SYNC.mode === 'npoint' &&
+  SUGGESTION_SYNC.npointBinUrl;
 
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js
-// ✅ NO DUPLICATES — Clean & Complete
-// ✅ Supports BOTH /blob/ AND /raw/refs/heads/ link formats
-// ============================================================
-
-// Initialize Firebase — READ FROM CONFIG
-firebase.initializeApp(FIREBASE_CONFIG);
-const db = firebase.firestore();
-
-// ============================================================
-// 🔗 SMART LINK CONVERTER — SUPPORTS 3 FORMATS
+// 🔗 SMART LINK CONVERTER — accepts every GitHub link style
 // ============================================================
 
 function convertToRawUrl(url) {
-  let result = String(url || '').trim();
-  if (!result) return '';
-  
-  // ✅ Already a raw link — return unchanged
-  if (result.includes('raw.githubusercontent.com')) {
-    return result;
+  let raw = String(url || '').trim();
+  if (!raw) return '';
+
+  // ✅ Already a direct raw download link — keep unchanged
+  if (/^https?:\/\/raw\.githubusercontent\.com\//i.test(raw)) {
+    return raw;
   }
-  
-  // ✅ Format 1: /blob/ links
-  if (result.includes('github.com') && result.includes('/blob/')) {
-    result = result
-      .replace(/github\.com/, 'raw.githubusercontent.com')
-      .replace('/blob/', '/');
-    return result;
+
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+
+    if (host === 'github.com') {
+      const parts = u.pathname.split('/').filter(Boolean);
+      // Expected shape: owner / repo / blob|raw / ref... / file path...
+      if (parts.length >= 4 && (parts[2] === 'blob' || parts[2] === 'raw')) {
+        const owner = parts[0];
+        const repo = parts[1];
+
+        let ref;
+        let filePathStart;
+        if (parts[3] === 'refs' && (parts[4] === 'heads' || parts[4] === 'tags')) {
+          // e.g. /raw/refs/heads/main/song.m4a
+          ref = parts[3] + '/' + parts[4] + '/' + parts[5];
+          filePathStart = 6;
+        } else {
+          // e.g. /blob/main/song.m4a  or  /raw/main/song.m4a
+          ref = parts[3];
+          filePathStart = 4;
+        }
+
+        const normalizedRef = ref
+          .replace(/^refs\/heads\//, '')
+          .replace(/^refs\/tags\//, '');
+        const filePath = parts.slice(filePathStart).join('/');
+
+        if (owner && repo && normalizedRef && filePath) {
+          return `https://raw.githubusercontent.com/${owner}/${repo}/${normalizedRef}/${filePath}`;
+        }
+      }
+
+      // Fallback: GitHub's own ?raw=true redirect works for blob pages
+      if (parts[2] === 'blob' || parts[2] === 'raw') {
+        u.searchParams.set('raw', 'true');
+        return u.toString();
+      }
+    }
+  } catch (err) {
+    console.warn('Link converter: could not parse URL:', raw, err);
   }
-  
-  // ✅ Format 2: /raw/refs/heads/ links
-  if (result.includes('github.com') && result.includes('/raw/refs/heads/')) {
-    result = result
-      .replace(/github\.com/, 'raw.githubusercontent.com')
-      .replace('/raw/refs/heads/', '/');
-    return result;
-  }
-  
-  return result;
+
+  return raw;
 }
 
 function isValidAudioUrl(url) {
-  return convertToRawUrl(url).includes('raw.githubusercontent.com');
+  const converted = convertToRawUrl(url);
+  // Direct raw link
+  if (converted.includes('raw.githubusercontent.com')) return true;
+  // GitHub blob/raw page links also work (via ?raw=true redirect)
+  return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|raw)\//i.test(String(url || ''));
 }
 
 // ============================================================
 // 1. ADD SONG TO FIRESTORE
 // ============================================================
 async function addSong() {
-  console.log('🟢 addSong() called');
-  
-  const title = document.getElementById('title').value.trim();
-  const artist = document.getElementById('artist').value.trim();
-  const durationInput = document.getElementById('duration').value;
-  let audioUrl = document.getElementById('audioUrl').value.trim();
+  const titleEl = document.getElementById('title');
+  const artistEl = document.getElementById('artist');
+  const durationInput = document.getElementById('duration');
+  const urlEl = document.getElementById('audioUrl');
   const messageBox = document.getElementById('songMsg');
   const submitBtn = document.getElementById('submitBtn');
-  const totalSeconds = parseInt(durationInput) || 0;
+
+  if (!titleEl || !artistEl || !urlEl) {
+    alert('⚠️ Page form not ready — refresh the page once (Ctrl+F5) and try again.');
+    return;
+  }
+
+  const title = titleEl.value.trim();
+  const artist = artistEl.value.trim();
+  let audioUrl = urlEl.value.trim();
+  const totalSeconds = parseInt(durationInput ? durationInput.value : '0') || 0;
 
   if (!title || !artist || !audioUrl) {
     showMessage(messageBox, '⚠️ Please fill in Title, Artist, and Audio URL!', 'error');
     return;
   }
 
+  // ✅ Auto-convert BEFORE validation
   audioUrl = convertToRawUrl(audioUrl);
   console.log('🔗 Converted URL:', audioUrl);
 
   if (!isValidAudioUrl(audioUrl)) {
-    showMessage(messageBox, '⚠️ Please paste a valid GitHub file link!', 'error');
+    showMessage(
+      messageBox,
+      '⚠️ That link is not a GitHub file link. Paste a link from your musika-audio-files repo (blob, raw, or raw.githubusercontent.com all work).',
+      'error'
+    );
+    return;
+  }
+
+  if (!db) {
+    showMessage(messageBox, '❌ Firestore is not configured — check config.js (Firebase settings).', 'error');
     return;
   }
 
   try {
     submitBtn.disabled = true;
     submitBtn.textContent = '⏳ Saving...';
-    messageBox.style.display = 'none';
+    if (messageBox) messageBox.style.display = 'none';
 
     await saveSongToLibrary({ title, artist, duration: totalSeconds, audioUrl });
 
-    showMessage(messageBox, `✅ "${title}" by ${artist} added!`, 'success');
+    showMessage(messageBox, `✅ "${title}" by ${artist} added to library!`, 'success');
     resetSongForm();
   } catch (error) {
-    console.error('❌ Error:', error);
+    console.error('❌ Error saving song:', error);
     showMessage(messageBox, '❌ Error: ' + error.message, 'error');
   } finally {
     submitBtn.disabled = false;
@@ -94,6 +170,7 @@ async function addSong() {
 }
 
 async function saveSongToLibrary({ title, artist, duration, audioUrl }) {
+  if (!db) throw new Error('Firestore database is not available.');
   const songData = {
     id: generateId(),
     title,
@@ -107,14 +184,34 @@ async function saveSongToLibrary({ title, artist, duration, audioUrl }) {
 }
 
 function resetSongForm() {
-  document.getElementById('title').value = '';
-  document.getElementById('artist').value = '';
-  document.getElementById('duration').value = '';
-  document.getElementById('audioUrl').value = '';
+  const fields = ['title', 'artist', 'duration', 'audioUrl'];
+  fields.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const preview = document.getElementById('convertedPreview');
+  if (preview) { preview.textContent = ''; preview.style.display = 'none'; }
   setTimeout(() => {
     const msg = document.getElementById('songMsg');
     if (msg) msg.style.display = 'none';
   }, 4000);
+}
+
+// Live preview: show the converted link under the Add Song URL box
+function bindUrlPreview() {
+  const input = document.getElementById('audioUrl');
+  const preview = document.getElementById('convertedPreview');
+  if (!input || !preview) return;
+  input.addEventListener('input', () => {
+    const converted = convertToRawUrl(input.value);
+    if (input.value.trim() && isValidAudioUrl(converted)) {
+      preview.textContent = '🔗 Will save as: ' + converted;
+      preview.style.display = 'block';
+    } else {
+      preview.textContent = '';
+      preview.style.display = 'none';
+    }
+  });
 }
 
 // ============================================================
@@ -123,16 +220,6 @@ function resetSongForm() {
 
 const KEY_SUGGESTIONS = 'songSuggestions';
 const KEY_PENDING = 'musika_pending';
-
-// ✅ DECLARED ONCE ONLY — No Duplicates!
-const SUGGESTION_SYNC = {
-  mode: 'npoint',
-  npointBinUrl: ''
-};
-const SYNC_ENABLED =
-  typeof SUGGESTION_SYNC !== 'undefined' &&
-  SUGGESTION_SYNC.mode === 'npoint' &&
-  SUGGESTION_SYNC.npointBinUrl;
 
 let autoRefreshTimer = null;
 
@@ -245,6 +332,7 @@ function refreshSuggestions() {
 
 function renderSuggestions(suggestions) {
   const list = document.getElementById('suggestionList');
+  if (!list) return;
   if (!suggestions.length) {
     list.innerHTML = '<div class="empty-state">📭 No suggestions yet. When users suggest songs from your app, they\'ll appear here!</div>';
     return;
@@ -270,7 +358,7 @@ function renderSuggestions(suggestions) {
         <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
         <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
         <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
-        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
+        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
       </div>`;
     }
     return `<div class="suggestion-item">
@@ -295,15 +383,24 @@ async function publishSong(index) {
   const suggestion = suggestions[index];
   if (!suggestion) return;
   const audioUrlInput = document.getElementById(`audio-${index}`);
-  let audioUrl = (audioUrlInput?.value || '').trim();
-  if (!audioUrl) { alert('⚠️ Paste a GitHub link first!'); return; }
+  let audioUrl = (audioUrlInput ? audioUrlInput.value : '').trim();
+
+  if (!audioUrl) { alert('⚠️ Paste a GitHub file link first (any GitHub link works — it auto-converts).'); return; }
+
   audioUrl = convertToRawUrl(audioUrl);
-  if (!isValidAudioUrl(audioUrl)) { alert('⚠️ Please paste a valid GitHub file link!'); return; }
+  console.log('🔗 Publish converted URL:', audioUrl);
+
+  if (!isValidAudioUrl(audioUrl)) {
+    alert('⚠️ Please paste a valid GitHub file link (blob/raw/raw.githubusercontent all work).');
+    return;
+  }
 
   try {
-    const snap = await db.collection('songs').where('title', '==', suggestion.title).get();
-    const clash = snap.docs.some(d => normalize(d.data().artist) === normalize(suggestion.artist));
-    if (clash && !confirm('This song already exists. Add it anyway?')) return;
+    if (db) {
+      const snap = await db.collection('songs').where('title', '==', suggestion.title).get();
+      const clash = snap.docs.some(d => normalize(d.data().artist) === normalize(suggestion.artist));
+      if (clash && !confirm('This song already exists. Add it anyway?')) return;
+    }
   } catch (e) { console.warn('Duplicate check skipped:', e); }
 
   try {
@@ -313,7 +410,7 @@ async function publishSong(index) {
     suggestions[index].publishedAt = new Date().toISOString();
     saveSuggestions(suggestions);
     await pushRemoteSuggestions();
-    alert(`✅ "${suggestion.title}" published!`);
+    alert(`✅ "${suggestion.title}" published to Firestore!`);
     loadSuggestions();
   } catch (error) {
     console.error('Publish error:', error);
@@ -440,6 +537,7 @@ function formatDate(dateString) {
 
 document.addEventListener('DOMContentLoaded', () => {
   updateSuggestionCount();
+  bindUrlPreview();
   if (document.getElementById('suggestions')?.classList.contains('active')) {
     startAutoRefresh();
   }

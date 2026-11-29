@@ -1,3 +1,9 @@
+// ============================================================
+// Musika Admin Panel — config.js
+// Declared ONCE here. app.js must NOT redeclare SUGGESTION_SYNC
+// (a duplicate top-level const crashes the whole script).
+// ============================================================
+
 const SUGGESTION_SYNC = {
   mode: 'npoint',
   npointBinUrl: 'https://api.npoint.io/9e43c3f7dad348755864'

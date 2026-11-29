@@ -400,10 +400,10 @@
     </div>
   </div>
 
-  <!-- ?v=3 forces browsers/GitHub Pages to load the newest files after an update.
-       Bump the number (e.g. ?v=4) whenever you change these scripts. -->
-  <script src="config.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <!-- ?v=4 forces browsers/GitHub Pages to load the newest files after an update.
+       Bump the number (e.g. ?v=5) whenever you change these scripts. -->
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {
@@ -420,6 +420,7 @@
           startAutoRefresh();
         } else {
           stopAutoRefresh();
+          stopSuggestionListener();
         }
       });
     });

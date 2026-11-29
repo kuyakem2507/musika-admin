@@ -1,7 +1,7 @@
 // ============================================================
 // MUSIKA ADMIN PANEL — app.js
-// ✅ FIXED: showMessage function signature mismatch
-// ✅ UPDATED: Now accepts BOTH /blob/ AND /raw/refs/heads/ link formats
+// ✅ NO DUPLICATES — Clean & Complete
+// ✅ Supports BOTH /blob/ AND /raw/refs/heads/ link formats
 // ============================================================
 
 // Initialize Firebase — READ FROM CONFIG
@@ -9,13 +9,11 @@ firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
 
 // ============================================================
-// 🔗 SMART LINK CONVERTER — NOW SUPPORTS 3 FORMATS
+// 🔗 SMART LINK CONVERTER — SUPPORTS 3 FORMATS
 // ============================================================
 
 function convertToRawUrl(url) {
   let result = String(url || '').trim();
-  
-  // If empty — return as-is
   if (!result) return '';
   
   // ✅ Already a raw link — return unchanged
@@ -23,7 +21,7 @@ function convertToRawUrl(url) {
     return result;
   }
   
-  // ✅ Format 1: github.com/.../blob/main/ → convert to raw.githubusercontent.com
+  // ✅ Format 1: /blob/ links
   if (result.includes('github.com') && result.includes('/blob/')) {
     result = result
       .replace(/github\.com/, 'raw.githubusercontent.com')
@@ -31,7 +29,7 @@ function convertToRawUrl(url) {
     return result;
   }
   
-  // ✅ Format 2: github.com/.../raw/refs/heads/main/ → convert to raw.githubusercontent.com
+  // ✅ Format 2: /raw/refs/heads/ links
   if (result.includes('github.com') && result.includes('/raw/refs/heads/')) {
     result = result
       .replace(/github\.com/, 'raw.githubusercontent.com')
@@ -39,7 +37,6 @@ function convertToRawUrl(url) {
     return result;
   }
   
-  // Return unchanged if format not recognized
   return result;
 }
 
@@ -51,7 +48,7 @@ function isValidAudioUrl(url) {
 // 1. ADD SONG TO FIRESTORE
 // ============================================================
 async function addSong() {
-  console.log('🟢 addSong() called — button works!');
+  console.log('🟢 addSong() called');
   
   const title = document.getElementById('title').value.trim();
   const artist = document.getElementById('artist').value.trim();
@@ -67,7 +64,7 @@ async function addSong() {
   }
 
   audioUrl = convertToRawUrl(audioUrl);
-  console.log('🔗 Final URL:', audioUrl);
+  console.log('🔗 Converted URL:', audioUrl);
 
   if (!isValidAudioUrl(audioUrl)) {
     showMessage(messageBox, '⚠️ Please paste a valid GitHub file link!', 'error');
@@ -81,7 +78,7 @@ async function addSong() {
 
     await saveSongToLibrary({ title, artist, duration: totalSeconds, audioUrl });
 
-    showMessage(messageBox, `✅ "${title}" by ${artist} added to library!`, 'success');
+    showMessage(messageBox, `✅ "${title}" by ${artist} added!`, 'success');
     resetSongForm();
   } catch (error) {
     console.error('❌ Error:', error);
@@ -122,6 +119,8 @@ function resetSongForm() {
 
 const KEY_SUGGESTIONS = 'songSuggestions';
 const KEY_PENDING = 'musika_pending';
+
+// ✅ DECLARED ONCE ONLY — No Duplicates!
 const SUGGESTION_SYNC = {
   mode: 'npoint',
   npointBinUrl: ''
@@ -310,7 +309,7 @@ async function publishSong(index) {
     suggestions[index].publishedAt = new Date().toISOString();
     saveSuggestions(suggestions);
     await pushRemoteSuggestions();
-    alert(`✅ "${suggestion.title}" published to Firestore!`);
+    alert(`✅ "${suggestion.title}" published!`);
     loadSuggestions();
   } catch (error) {
     console.error('Publish error:', error);

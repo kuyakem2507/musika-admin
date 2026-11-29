@@ -1,14 +1,36 @@
 // ============================================================
-// Musika Admin Panel — config.js
-// Declared ONCE here. app.js must NOT redeclare SUGGESTION_SYNC
-// (a duplicate top-level const crashes the whole script).
+// Musika Admin Panel + Public Form — config.js
+// Declared ONCE here. app.js / suggest.js must NOT redeclare
+// FIREBASE_CONFIG or SUGGESTION_SYNC (a duplicate top-level const
+// crashes the whole script).
 // ============================================================
 
+// ------------------------------------------------------------
+// SUGGESTION SYNC SETTINGS
+// mode:
+//   'firestore' — suggestions submitted by users are written to the
+//                 Firestore `suggestions` collection. The admin panel
+//                 listens live (onSnapshot), so a suggestion submitted
+//                 on a phone shows up on your computer within seconds,
+//                 with no third-party service needed.
+//   'local'     — suggestions stay in this browser's localStorage only
+//                 (quick offline testing; never reaches another device).
+//
+// Prerequisite: publish the matching rules from
+// `musika_app/firestore.rules` (the `suggestions` block) in the Firebase
+// Console → Firestore Database → Rules → Publish.
+// ------------------------------------------------------------
 const SUGGESTION_SYNC = {
-  mode: 'npoint',
-  npointBinUrl: 'https://api.npoint.io/9e43c3f7dad348755864'
+  mode: 'firestore',
+  collection: 'suggestions'
 };
 
+// ------------------------------------------------------------
+// Firebase web app config (Firebase Console → Project Settings →
+// General → Your apps → Web app). Used by BOTH pages:
+//   * index.html  (admin panel: reads suggestions, writes approved songs)
+//   * suggest-site/suggest.html (public form: creates suggestions)
+// ------------------------------------------------------------
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDUxsRKZFbLTQZ9U4KjyVTXKmTq30IFSMA",
   authDomain: "musika-app-fe1eb.firebaseapp.com",

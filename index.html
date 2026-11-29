@@ -226,6 +226,14 @@
       font-size: 0.8rem;
       color: #6b7280;
       margin-top: 4px;
+      word-break: break-all;
+    }
+
+    #convertedPreview {
+      color: #34d399;
+      font-size: 0.78rem;
+      margin-top: 6px;
+      display: none;
     }
 
     /* Suggestion List */
@@ -358,9 +366,10 @@
         </div>
 
         <div class="form-group">
-          <label for="audioUrl">Audio URL (raw.githubusercontent.com...) *</label>
-          <input type="text" id="audioUrl" placeholder="https://raw.githubusercontent.com/..." required>
-          <div class="helper">Upload to GitHub → use the RAW link</div>
+          <label for="audioUrl">Audio URL (paste any GitHub file link — auto-converts) *</label>
+          <input type="text" id="audioUrl" placeholder="e.g. https://github.com/your-username/musika-audio-files/blob/main/song.m4a" required>
+          <div class="helper">Copy any link from your musika-audio-files repo (blob, raw, or raw.githubusercontent.com) — it converts automatically to the raw audio link.</div>
+          <div id="convertedPreview"></div>
         </div>
 
         <button class="btn" id="submitBtn" onclick="addSong()">
@@ -391,8 +400,10 @@
     </div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <!-- ?v=3 forces browsers/GitHub Pages to load the newest files after an update.
+       Bump the number (e.g. ?v=4) whenever you change these scripts. -->
+  <script src="config.js?v=3"></script>
+  <script src="app.js?v=3"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {

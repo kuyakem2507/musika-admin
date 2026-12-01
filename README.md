@@ -1,101 +1,35 @@
-# Musika Admin Panel + Public Song Suggestion Form
+# Musika Admin
 
-Two parts that work together:
+A small web page where you add songs to the Musika library (Firebase) and see song suggestions.
 
-| File / folder | Purpose |
-|---|---|
-| `index.html` | Admin panel: **Add Song** tab + **Suggestions** tab |
-| `app.js` | Admin logic: Firestore writes, live suggestion listener, review/publish, **GitHub link auto-converter** |
-| `config.js` | Firebase web config + suggestion sync mode (`firestore` / `local`) — declared ONCE here |
-| `suggest-site/suggest.html` | Public form users open from the Flutter app ("Suggest a Song") |
-| `suggest-site/suggest.js` | Form logic: validation, Firestore write, local offline backup |
+## Run it
+Open a terminal in this folder and start a small web server (the page must run from
+`localhost`, not by double-clicking the file):
 
-## How suggestions reach the admin panel (v4)
+```
+py -m http.server 5500
+```
+(or `python -m http.server 5500`, or use the VS Code "Live Server" extension)
 
-1. User taps **Suggest a Song** in the Musika Flutter app → opens `suggest.html`.
-2. User enters **Song Title**, **Artist Name**, optional name → Submit.
-3. The form writes the suggestion to the Firestore **`suggestions`** collection
-   (cross-device, real-time). It also keeps a local browser backup for offline
-   submissions.
-4. You open the admin panel → **Suggestions** tab → the card appears within
-   seconds (live `onSnapshot` listener), on any device.
-5. Paste the GitHub file link (any format — auto-converts) → **📤 Publish** →
-   the song is written to the Firestore `songs` collection and becomes
-   searchable in the app. The suggestion card is marked **Added**.
+Then open http://localhost:5500
 
-> Why Firestore instead of npoint.io: npoint.io is a one-way store — only
-> `GET` reads are available publicly; create/update writes over the API are
-> not open (they return 401/500), so submitted suggestions never left the
-> submitting browser. Firestore is already configured for this project, free
-> for this usage level, and syncs across phones and desktops.
+## First time
+1. Publish `firestore.rules` in Firebase Console > Firestore Database > Rules.
+2. Authentication: turn on Email/Password and add your admin user.
+3. Create the document `admins/<your User UID>` in Firestore.
+   (If you sign in before doing this, the page shows your User UID to copy.)
 
-## 1. One-time Firestore setup (required)
+## Adding a song
+1. Upload the audio file to GitHub and copy its link. A normal `github.com/.../blob/...` link
+   or a Google Drive share link is fixed for you.
+2. Fill in the title and artist, paste the link and click **Check link**. If it plays, the length is filled in.
+3. Click **Add song to library**. It appears in the Musika app straight away.
 
-1. Firebase Console → **Firestore Database → Rules**.
-2. Paste the contents of `musika_app/firestore.rules` (includes the new
-   `suggestions` block) → **Publish**.
-3. Keep the `FIREBASE_CONFIG` values in `config.js` matching your web app
-   (Firebase Console → Project Settings → General → Your apps → Web app).
+Only upload audio you have the right to share. Files in a public GitHub repository are public
+and can be removed after a copyright complaint.
 
-`config.js` ships with `mode: 'firestore'`. Set it to `'local'` only for
-offline testing in a single browser.
-
-## 2. Host free on GitHub Pages (recommended)
-
-1. Create a public repository, e.g. `musika-admin`.
-2. Upload the files with paths preserved:
-   ```
-   index.html
-   app.js
-   config.js
-   suggest-site/suggest.html
-   suggest-site/suggest.js
-   ```
-3. Repo **Settings → Pages → Source: Deploy from a branch → `main` / root → Save**.
-4. Wait ~1–2 minutes. Your URLs:
-   - Admin panel: `https://YOUR-USERNAME.github.io/musika-admin/`
-   - Suggest form: `https://YOUR-USERNAME.github.io/musika-admin/suggest-site/suggest.html`
-5. Put those URLs in the Flutter app (`lib/core/constants/app_constants.dart`
-   → `suggestionFormUrl` / `adminPanelUrl`).
-
-### After every code update (avoid the old-cached-page problem)
-
-`index.html` loads `config.js?v=4` and `app.js?v=4`; `suggest.html` loads
-`suggest.js?v=4`. Bump the number (e.g. `?v=5`) whenever you change those
-files, commit, wait ~1 minute, then `Ctrl + F5`.
-
-## 3. Reviewing suggestions in the admin panel
-
-- **Pending** — paste any GitHub file link (auto-converts to raw) → **📤 Publish**.
-  The card becomes **✅ Added** and the song appears in the app's search
-  immediately (Firestore `songs` collection).
-- **✖ Reject** — sends a card to rejected; **↩️ Restore** sends it back to pending.
-- **🗑️** — deletes the card (also deletes its Firestore document).
-- **⬇ Export backup / ⬆ Import backup** — download/restore the list as JSON;
-  imported new items are pushed to Firestore automatically.
-- Duplicate title+artist cards are merged automatically (case and punctuation
-  ignored), and publishing checks the existing library for a clash.
-
-## 4. Firestore side
-
-- Collection `suggestions/{id}`: created by the public form with
-  `title`, `artist`, `suggestedBy`, `status: 'pending'`, `suggestedAt`.
-  The admin panel updates `status`, `audioUrl`, `publishedAt`.
-- Collection `songs/{id}`: written when a suggestion is published; this is
-  the collection the Flutter app reads for search and playback.
-- The legacy `song_suggestions` collection is no longer written; old documents
-  can be deleted in the Firebase Console.
-- Current rules keep `songs` and `suggestions` writes open because there is no
-  admin login yet. Before publishing publicly, lock writes to `isAdmin()`
-  (see the `TODO` comments in `firestore.rules`).
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| Form submits but admin list stays empty | Confirm the `suggestions` block in `firestore.rules` was **Published** in the Firebase Console. Check the form's browser console for a Firestore permission error; bump `?v=` and hard-refresh. |
-| Status line says "Firestore unavailable" | Internet outage, wrong `FIREBASE_CONFIG` in `config.js`, or rules not published. Cards submitted while offline are kept in the browser backup. |
-| Button "Add Song" does nothing / console says `addSong is not defined` | A duplicate top-level `const` crashed `app.js`. Keep `FIREBASE_CONFIG`/`SUGGESTION_SYNC` declared only in `config.js`, bump `?v=`, hard refresh (`Ctrl+F5`). |
-| Link rejected as invalid | Only GitHub file links (blob / raw / raw.githubusercontent) are accepted; the panel converts them automatically. A repo home page or folder link cannot be used as audio. |
-| New song doesn't appear in app search | Reopen Discover; check the document landed in `songs` in the Firebase Console. |
-| Browser keeps showing old behavior after an update | Bump the `?v=` numbers on the script tags, commit, wait ~1 minute, then `Ctrl + F5`. |
+## Suggestions
+Connect the Google Sheet in `suggestions-config.js` (see `../musika-suggest/SETUP.md`).
+Pending suggestions appear in the Suggestions tab. "Use in form" fills in the title and artist.
+Once you add the song, the suggestion moves to "Already in library" by itself.
+"Dismiss" is saved in this browser only.

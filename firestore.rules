@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Admin = signed in AND has a document in the "admins" collection
+    // whose ID is their user ID (you create it once in the console).
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Music library. The Musika app only reads it.
+    // Only an admin (signed in on the musika-admin page) can change songs.
+    match /songs/{songId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Each person can only check whether THEIR OWN admin document exists.
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+  }
+}

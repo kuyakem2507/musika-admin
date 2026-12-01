@@ -2,428 +2,113 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Musika — Admin Panel</title>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    }
-
-    body {
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-      min-height: 100vh;
-      padding: 20px;
-      color: white;
-    }
-
-    .container {
-      max-width: 720px;
-      margin: 0 auto;
-    }
-
-    header {
-      text-align: center;
-      margin-bottom: 30px;
-      padding-top: 20px;
-    }
-
-    header h1 {
-      font-size: 2rem;
-      background: linear-gradient(90deg, rgb(102, 126, 234), rgb(118, 75, 162));
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
-      color: transparent;
-      margin-bottom: 8px;
-    }
-
-    header p {
-      color: #9ca3af;
-      font-size: 0.9rem;
-    }
-
-    /* Tabs */
-    .tabs {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 25px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      flex-wrap: wrap;
-    }
-
-    .tab {
-      padding: 12px 24px;
-      background: transparent;
-      border: none;
-      color: #9ca3af;
-      font-size: 1rem;
-      cursor: pointer;
-      border-bottom: 3px solid transparent;
-      margin-bottom: -1px;
-      transition: all 0.2s;
-    }
-
-    .tab.active {
-      color: rgb(102, 126, 234);
-      border-bottom-color: rgb(102, 126, 234);
-    }
-
-    .tab:hover {
-      color: #e5e7eb;
-    }
-
-    .tab-content {
-      display: none;
-    }
-
-    .tab-content.active {
-      display: block;
-    }
-
-    .card {
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 16px;
-      padding: 25px;
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      margin-bottom: 20px;
-    }
-
-    .card h2 {
-      font-size: 1.15rem;
-      color: #e5e7eb;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .card-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
-
-    .form-group {
-      margin-bottom: 18px;
-    }
-
-    label {
-      display: block;
-      margin-bottom: 6px;
-      font-weight: 500;
-      color: #d1d5db;
-      font-size: 0.95rem;
-    }
-
-    input[type="text"],
-    input[type="number"],
-    textarea {
-      width: 100%;
-      padding: 10px 14px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 8px;
-      color: white;
-      font-size: 0.95rem;
-      transition: border 0.3s;
-    }
-
-    input:focus, textarea:focus {
-      outline: none;
-      border-color: rgb(102, 126, 234);
-    }
-
-    .btn {
-      width: 100%;
-      padding: 12px;
-      background: linear-gradient(90deg, rgb(102, 126, 234), rgb(118, 75, 162));
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.2s, box-shadow 0.2s;
-    }
-
-    .btn:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 16px rgba(102, 126, 234, 0.25);
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none;
-    }
-
-    .btn-small {
-      width: auto;
-      padding: 8px 14px;
-      font-size: 0.82rem;
-      border-radius: 8px;
-      border: none;
-      cursor: pointer;
-      font-weight: 600;
-      transition: filter 0.2s;
-    }
-
-    .btn-small:hover { filter: brightness(1.15); }
-
-    .btn-success {
-      background: linear-gradient(90deg, #10b981, #059669);
-      color: white;
-    }
-
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.2);
-      color: #fca5a5;
-    }
-
-    .btn-warning {
-      background: rgba(245, 158, 11, 0.18);
-      color: #fbbf24;
-    }
-
-    .btn-ghost {
-      background: rgba(255, 255, 255, 0.08);
-      color: #cbd5e1;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-    }
-
-    .message {
-      margin-top: 15px;
-      padding: 10px 14px;
-      border-radius: 8px;
-      display: none;
-      font-size: 0.9rem;
-    }
-
-    .message.success {
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #10b981;
-      display: block;
-    }
-
-    .message.error {
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #ef4444;
-      display: block;
-    }
-
-    .helper {
-      font-size: 0.8rem;
-      color: #6b7280;
-      margin-top: 4px;
-      word-break: break-all;
-    }
-
-    #convertedPreview {
-      color: #34d399;
-      font-size: 0.78rem;
-      margin-top: 6px;
-      display: none;
-    }
-
-    /* Suggestion List */
-    .suggestion-item {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 12px;
-    }
-
-    .suggestion-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
-
-    .suggestion-title {
-      font-weight: 600;
-      font-size: 1rem;
-      color: #f3f4f6;
-    }
-
-    .suggestion-meta {
-      font-size: 0.8rem;
-      color: #6b7280;
-      margin-top: 4px;
-    }
-
-    .suggestion-status {
-      font-size: 0.75rem;
-      padding: 3px 10px;
-      border-radius: 12px;
-      white-space: nowrap;
-      background: rgba(245, 158, 11, 0.15);
-      color: #fbbf24;
-    }
-
-    .suggestion-status.done {
-      background: rgba(16, 185, 129, 0.15);
-      color: #10b981;
-    }
-
-    .suggestion-status.rejected {
-      background: rgba(239, 68, 68, 0.15);
-      color: #fca5a5;
-    }
-
-    .action-row {
-      display: flex;
-      gap: 8px;
-      margin-top: 12px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .action-row input {
-      flex: 1;
-      min-width: 200px;
-    }
-
-    .empty-state {
-      text-align: center;
-      padding: 40px 20px;
-      color: #6b7280;
-      font-size: 0.95rem;
-    }
-
-    .count-badge {
-      background: rgb(102, 126, 234);
-      color: white;
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 10px;
-      margin-left: 6px;
-    }
-
-    .toolbar {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .sync-status {
-      font-size: 0.78rem;
-      color: #6b7280;
-      margin-bottom: 14px;
-    }
-
-    .sync-status.online { color: #34d399; }
-    .sync-status.offline { color: #fbbf24; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Musika Admin</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>🎵 Musika — Admin Panel</h1>
-      <p>Approve song suggestions, then publish them to the library.</p>
-    </header>
-
-    <!-- Tabs -->
-    <div class="tabs">
-      <button class="tab active" data-tab="add-song">➕ Add Song</button>
-      <button class="tab" data-tab="suggestions">
-        💡 Suggestions <span class="count-badge" id="suggestionCount">0</span>
-      </button>
+  <header>
+    <div class="brand"><img src="logo.png" alt="" width="36" height="36"><h1>Musika Admin</h1></div>
+    <div id="userBox" hidden>
+      <span id="userEmail"></span>
+      <button id="signOutBtn" class="btn ghost" type="button">Sign out</button>
     </div>
+  </header>
 
-    <!-- ADD SONG TAB -->
-    <div id="add-song" class="tab-content active">
-      <div class="card">
-        <h2>📝 Add New Song to Library</h2>
+  <main>
+    <!-- Sign in -->
+    <section id="loginView" class="card narrow" hidden>
+      <h2>Sign in</h2>
+      <p class="helper">Only the app owner can add songs.</p>
+      <form id="loginForm">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <p id="loginError" class="status error" hidden></p>
+        <button class="btn" id="loginBtn" type="submit">Sign in</button>
+      </form>
+    </section>
 
-        <div class="form-group" style="margin-top:18px">
-          <label for="title">Song Title *</label>
-          <input type="text" id="title" placeholder="e.g. Buwan" required>
-        </div>
+    <!-- Signed in, but not an admin -->
+    <section id="notAdminView" class="card narrow" hidden>
+      <h2>This account is not an admin</h2>
+      <p class="helper">
+        In the Firebase Console, open Firestore Database, create a collection
+        <b>admins</b>, and add a document whose ID is this user ID:
+      </p>
+      <code id="uidText"></code>
+      <p class="helper">Then sign out and sign in again.</p>
+    </section>
 
-        <div class="form-group">
-          <label for="artist">Artist Name *</label>
-          <input type="text" id="artist" placeholder="e.g. Juan Karlos" required>
-        </div>
+    <!-- The admin page -->
+    <section id="appView" hidden>
+      <nav class="tabs">
+        <button class="tab active" data-tab="add" type="button">➕ Add song</button>
+        <button class="tab" data-tab="library" type="button">🎵 Library <span id="songCount" class="badge">0</span></button>
+        <button class="tab" data-tab="suggestions" type="button">💡 Suggestions <span id="sugCount" class="badge">0</span></button>
+      </nav>
 
-        <div class="form-group">
-          <label for="duration">Duration (seconds)</label>
-          <input type="number" id="duration" placeholder="e.g. 200">
-          <div class="helper">3:20 = 200 seconds — optional</div>
-        </div>
+      <!-- Add song -->
+      <div id="tab-add" class="panel">
+        <form id="songForm" class="card">
+          <h2>Song information</h2>
 
-        <div class="form-group">
-          <label for="audioUrl">Audio URL (paste any GitHub file link — auto-converts) *</label>
-          <input type="text" id="audioUrl" placeholder="e.g. https://github.com/your-username/musika-audio-files/blob/main/song.m4a" required>
-          <div class="helper">Copy any link from your musika-audio-files repo (blob, raw, or raw.githubusercontent.com) — it converts automatically to the raw audio link.</div>
-          <div id="convertedPreview"></div>
-        </div>
+          <label for="title">Song title *</label>
+          <input id="title" type="text" placeholder="e.g. Buwan" maxlength="100" required>
 
-        <button class="btn" id="submitBtn" onclick="addSong()">
-          ➕ Add Song to Library
-        </button>
+          <label for="artist">Artist name *</label>
+          <input id="artist" type="text" placeholder="e.g. Juan Karlos" maxlength="100" required>
 
-        <div id="songMsg" class="message"></div>
-      </div>
-    </div>
-
-    <!-- SUGGESTIONS TAB -->
-    <div id="suggestions" class="tab-content">
-      <div class="card">
-        <div class="card-row">
-          <h2>💡 Song Suggestions</h2>
-          <div class="toolbar">
-            <button class="btn-small btn-ghost" id="refreshBtn" onclick="refreshSuggestions()">⟳ Refresh</button>
-            <button class="btn-small btn-ghost" onclick="exportSuggestions()">⬇ Export backup</button>
-            <button class="btn-small btn-ghost" onclick="document.getElementById('importFile').click()">⬆ Import backup</button>
-            <input type="file" id="importFile" accept=".json,application/json" hidden onchange="importSuggestions(event)">
+          <label for="audioUrl">Audio link *</label>
+          <div class="row">
+            <input id="audioUrl" type="text" placeholder="https://raw.githubusercontent.com/..." required>
+            <button id="checkBtn" class="btn ghost" type="button">Check link</button>
           </div>
-        </div>
-        <div id="syncStatus" class="sync-status">Loading suggestions…</div>
-        <div id="suggestionList">
-          <div class="empty-state">📭 No suggestions yet. When users suggest songs from your app, they'll appear here!</div>
+          <p class="helper">
+            Paste the direct link to the audio file. GitHub "blob" links and Google Drive
+            share links are fixed for you.
+          </p>
+          <audio id="preview" controls hidden></audio>
+          <p id="audioStatus" class="status" hidden></p>
+
+          <label for="duration">Length (optional)</label>
+          <input id="duration" type="text" placeholder="3:20 or 200 (seconds)">
+          <p class="helper">Filled in automatically when the link is checked.</p>
+
+          <button id="addBtn" class="btn" type="submit">➕ Add song to library</button>
+        </form>
+      </div>
+
+      <!-- Library -->
+      <div id="tab-library" class="panel" hidden>
+        <div class="card">
+          <input id="songSearch" type="search" placeholder="Search your library…">
+          <ul id="songList" class="list"></ul>
         </div>
       </div>
-    </div>
-  </div>
 
-  <!-- ?v=4 forces browsers/GitHub Pages to load the newest files after an update.
-       Bump the number (e.g. ?v=5) whenever you change these scripts. -->
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
-  <script>
-    // Tab Switching
-    document.querySelectorAll('.tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      <!-- Suggestions (from the public suggestion page, via Google Sheets) -->
+      <div id="tab-suggestions" class="panel" hidden>
+        <div class="card">
+          <div class="row">
+            <select id="sugFilter">
+              <option value="pending">Pending</option>
+              <option value="dismissed">Dismissed</option>
+              <option value="library">Already in library</option>
+              <option value="all">All</option>
+            </select>
+            <button id="sugRefresh" class="btn ghost" type="button">↻ Refresh</button>
+          </div>
+          <p id="sugNote" class="helper"></p>
+          <ul id="sugList" class="list"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
 
-        tab.classList.add('active');
-        const tabId = tab.getAttribute('data-tab');
-        document.getElementById(tabId).classList.add('active');
-
-        if (tabId === 'suggestions') {
-          loadSuggestions();
-          startAutoRefresh();
-        } else {
-          stopAutoRefresh();
-          stopSuggestionListener();
-        }
-      });
-    });
-  </script>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

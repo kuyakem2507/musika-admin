@@ -106,9 +106,25 @@ function authMessage(code) {
       return "This site address is not allowed. Firebase Console → Authentication → Settings → Authorized domains, then add it.";
     case "auth/account-exists-with-different-credential":
       return "That email already uses a different sign-in method. Use the other button.";
+    case "auth/api-key-not-valid":
+    case "auth/api-key-not-valid.-please-pass-a-valid-api-key":
+      return "Invalid Firebase web API key. Firebase Console → Project settings → General → Your apps → Web app → SDK configuration → copy apiKey into firebase-config.js, then hard-refresh (Ctrl+F5).";
     default: return `Could not sign in (${code}).`;
   }
 }
+
+/** Warn on screen if the web config was not pasted correctly. */
+function checkFirebaseConfig() {
+  const key = firebaseConfig.apiKey || "";
+  if (!key.startsWith("AIza") || key.length < 35) {
+    setStatus(
+      loginError,
+      "Setup needed: copy the Web app apiKey from Firebase Console → Project settings → General → Your apps (Web) into firebase-config.js.",
+      "error",
+    );
+  }
+}
+checkFirebaseConfig();
 
 $("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();

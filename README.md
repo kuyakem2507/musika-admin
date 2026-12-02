@@ -30,8 +30,17 @@ Then open http://localhost:5500
    `localhost` and `github.io` are allowed by default.
 
 ## Sign-in troubleshooting
-- **api-key-not-valid**: open `firebase-config.js` and confirm `apiKey` matches
-  Firebase Console > Project settings > General > Your app > Web config.
+- **api-key-not-valid (the web config key is wrong)** — do this once:
+  1. Firebase Console → gear **Project settings** → **General** → scroll to
+     **Your apps**.
+  2. Select the **Web app** (not the Android app; its key does not work here).
+  3. Under **SDK configuration**, choose **Config**, copy the `apiKey` value
+     (starts with `AIza`, about 39 characters).
+  4. Paste it into `firebase-config.js` → `apiKey: "..."`.
+  5. Save, push to GitHub (or refresh `localhost`), hard-refresh the page
+     (`Ctrl+F5`).
+  The shipped file intentionally has a placeholder until you paste this key;
+  the page then shows a setup message instead of a silent failure.
 - **Wrong email or password**: the Email/Password user must be created in
   Authentication > Users (a Google account does not create one).
 - **"This account is not an admin"**: copy the shown UID into an `admins` document

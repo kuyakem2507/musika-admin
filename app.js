@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+  signInWithPopup, signOut, GoogleAuthProvider,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore, collection, doc, getDoc, addDoc, updateDoc, deleteDoc,
@@ -100,7 +101,11 @@ function authMessage(code) {
     case "auth/user-not-found": return "Wrong email or password.";
     case "auth/too-many-requests": return "Too many attempts. Wait a moment and try again.";
     case "auth/network-request-failed": return "No internet connection.";
-    case "auth/operation-not-allowed": return "Email sign-in is not turned on in Firebase yet.";
+    case "auth/operation-not-allowed": return "This sign-in method is not turned on in Firebase yet.";
+    case "auth/unauthorized-domain":
+      return "This site address is not allowed. Firebase Console → Authentication → Settings → Authorized domains, then add it.";
+    case "auth/account-exists-with-different-credential":
+      return "That email already uses a different sign-in method. Use the other button.";
     default: return `Could not sign in (${code}).`;
   }
 }
@@ -118,6 +123,23 @@ $("loginForm").addEventListener("submit", async (event) => {
   }
 });
 
+$("googleBtn").addEventListener("click", async () => {
+  setStatus(loginError, "");
+  $("googleBtn").disabled = true;
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await signInWithPopup(auth, provider);
+  } catch (error) {
+    // User closed the popup: no error message needed.
+    if (error.code === "auth/popup-closed-by-user" ||
+        error.code === "auth/cancelled-popup-request") return;
+    setStatus(loginError, authMessage(error.code), "error");
+  } finally {
+    $("googleBtn").disabled = false;
+  }
+});
+
 $("signOutBtn").addEventListener("click", () => signOut(auth));
 
 onAuthStateChanged(auth, async (user) => {
@@ -125,7 +147,7 @@ onAuthStateChanged(auth, async (user) => {
   $("userBox").hidden = !user;
   if (!user) { showView("login"); return; }
 
-  $("userEmail").textContent = user.email;
+  $("userEmail").textContent = user.email || user.displayName || "Signed in";
   let isAdmin = false;
   try {
     isAdmin = (await getDoc(doc(db, "admins", user.uid))).exists();

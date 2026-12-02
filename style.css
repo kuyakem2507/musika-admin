@@ -25,6 +25,11 @@ input:focus, select:focus { border-color: var(--primary); }
 .btn:hover { filter: brightness(1.1); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.ghost { background: transparent; border: 1px solid var(--muted); color: var(--text); }
+.btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 4px; background: #ffffff; color: #1f2937; border: 1px solid var(--line); }
+.btn.google:hover { filter: brightness(0.96); }
+.btn.google:disabled { opacity: 0.6; cursor: not-allowed; }
+.auth-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 10px; color: var(--muted); font-size: 12px; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .btn.small { padding: 7px 11px; font-size: 12px; }
 .btn.bad { background: var(--bad); }
 .btn.ok { background: var(--ok); }

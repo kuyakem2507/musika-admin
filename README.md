@@ -14,10 +14,30 @@ py -m http.server 5500
 Then open http://localhost:5500
 
 ## First time
-1. Publish `firestore.rules` in Firebase Console > Firestore Database > Rules.
-2. Authentication: turn on Email/Password and add your admin user.
-3. Create the document `admins/<your User UID>` in Firestore.
-   (If you sign in before doing this, the page shows your User UID to copy.)
+1. Publish `firestore.rules` in Firebase Console > Firestore Database > Rules > Publish.
+2. Authentication > Sign-in method:
+   - Turn on **Email/Password**, then Authentication > Users > **Add user** (email + password).
+   - Turn on **Google** too if you want the "Continue with Google" button.
+3. Create the document `admins/<your User UID>` in Firestore:
+   - Sign in once on the admin page. If the account is not an admin yet, the page
+     shows its **User UID** on the "not an admin" screen.
+   - Firestore > collection `admins` > document ID = that UID > field
+     `role` (string) = `admin` > Save.
+   - A Google sign-in creates a **different UID**: after the first Google sign-in,
+     repeat this step with the UID shown for that account.
+4. If the Google popup says "unauthorized domain": Authentication > Settings >
+   Authorized domains > add your Pages domain (e.g. `kuyakem2507.github.io`).
+   `localhost` and `github.io` are allowed by default.
+
+## Sign-in troubleshooting
+- **api-key-not-valid**: open `firebase-config.js` and confirm `apiKey` matches
+  Firebase Console > Project settings > General > Your app > Web config.
+- **Wrong email or password**: the Email/Password user must be created in
+  Authentication > Users (a Google account does not create one).
+- **"This account is not an admin"**: copy the shown UID into an `admins` document
+  (see First time, step 3), then sign out and in again.
+- **permission-denied when adding a song**: the `firestore.rules` file was not
+  published, or the `admins/<uid>` document is missing.
 
 ## Adding a song
 1. Upload the audio file to GitHub and copy its link. A normal `github.com/.../blob/...` link

@@ -1,1 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>💡 Suggest a Song — Musika</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
 
+    body {
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      min-height: 100vh;
+      padding: 24px 16px;
+      color: #fff;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 480px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    header h1 {
+      font-size: 1.7rem;
+      background: linear-gradient(90deg, rgb(102, 126, 234), rgb(118, 75, 162));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+      margin-bottom: 8px;
+    }
+
+    header p {
+      color: #9ca3af;
+      font-size: 0.92rem;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+      padding: 26px;
+      backdrop-filter: blur(10px);
+    }
+
+    label {
+      display: block;
+      margin: 16px 0 6px;
+      font-weight: 500;
+      color: #d1d5db;
+      font-size: 0.92rem;
+    }
+
+    label .req { color: #f87171; }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      color: #fff;
+      font-size: 0.95rem;
+      transition: border 0.2s;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: rgb(102, 126, 234);
+    }
+
+    input::placeholder { color: #64748b; }
+
+    .btn {
+      width: 100%;
+      margin-top: 22px;
+      padding: 13px;
+      background: linear-gradient(90deg, rgb(102, 126, 234), rgb(118, 75, 162));
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(102, 126, 234, 0.3); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    .btn-outline {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #cbd5e1;
+    }
+
+    .message {
+      display: none;
+      margin-top: 16px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+    }
+
+    .message.error {
+      display: block;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+
+    .message.info {
+      display: block;
+      background: rgba(102, 126, 234, 0.1);
+      border: 1px solid rgba(102, 126, 234, 0.3);
+      color: #c7d2fe;
+    }
+
+    /* Success card */
+    #successCard { display: none; text-align: center; padding: 12px 4px; }
+    #successCard .icon { font-size: 52px; margin-bottom: 12px; }
+    #successCard h2 { font-size: 1.3rem; margin-bottom: 10px; color: #f3f4f6; }
+    #successCard p { color: #9ca3af; font-size: 0.92rem; line-height: 1.55; }
+
+    .footnote {
+      text-align: center;
+      margin-top: 18px;
+      color: #64748b;
+      font-size: 0.78rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>💡 Suggest a Song</h1>
+      <p>Can't find a song in Musika? Tell us and we'll add it to the library.</p>
+    </header>
+
+    <!-- FORM -->
+    <div class="card" id="formCard">
+      <form id="suggestForm" novalidate>
+        <label for="songTitle">Song Title <span class="req">*</span></label>
+        <input type="text" id="songTitle" maxlength="100" placeholder="e.g. Buwan" autocomplete="off">
+
+        <label for="artistName">Artist Name <span class="req">*</span></label>
+        <input type="text" id="artistName" maxlength="100" placeholder="e.g. Juan Karlos" autocomplete="off">
+
+        <label for="suggestedBy">Your Name (Optional)</label>
+        <input type="text" id="suggestedBy" maxlength="100" placeholder="Anonymous" autocomplete="off">
+
+        <div id="message" class="message"></div>
+
+        <button type="submit" class="btn" id="submitBtn">✨ Submit Suggestion</button>
+      </form>
+    </div>
+
+    <!-- SUCCESS -->
+    <div class="card" id="successCard">
+      <div class="icon">🎉</div>
+      <h2>Thank You!</h2>
+      <p>
+        We've received your suggestion.<br>
+        Please give us a few days to add it to our library.<br>
+        Try searching for it again later — happy listening! 🎵
+      </p>
+      <button type="button" class="btn btn-outline" id="againBtn" style="margin-top:20px">
+        💡 Suggest another song
+      </button>
+    </div>
+
+    <div class="footnote">Musika — community song suggestions</div>
+  </div>
+
+  <!-- Firebase (Firestore) — suggestions are stored in the shared
+       'suggestions' collection so the web admin panel sees them live. -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="../config.js?v=6"></script>
+  <script src="suggest.js?v=6"></script>
+</body>
+</html>

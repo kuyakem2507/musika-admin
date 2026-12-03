@@ -1,0 +1,60 @@
+# Deploy checklist — rebuilt old admin (v6)
+
+The old, no-login admin panel: **Add Song** + **Suggestions** tabs, live
+Firestore suggestions, export/import backup, and the public suggest form.
+
+## 1. Firebase Console, one time
+
+1. **Project settings → General → Your apps → Web app → SDK configuration →
+   Config**: copy `apiKey` into `config.js` (replace
+   `REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE`).
+2. **Firestore Database → Rules**: paste `firestore.rules` from this folder
+   → **Publish**.
+3. (Optional) Authentication stays unused on this panel; no admin UID needed.
+
+## 2. GitHub Pages repo (`musika-admin`)
+
+Upload these paths exactly:
+
+```
+index.html
+app.js
+config.js
+firestore.rules
+README.md
+DEPLOY_STEPS.md
+suggest-site/suggest.html
+suggest-site/suggest.js
+```
+
+Repo **Settings → Pages → Deploy from a branch → `main` / root → Save**.
+Wait ~1–2 minutes.
+
+- Admin: `https://kuyakem2507.github.io/musika-admin/`
+- Form: `https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html`
+
+## 3. Hard refresh after every push
+
+`index.html` and `suggest.html` now use `?v=6`. On future file changes, bump
+the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
+
+## 4. Flutter app link
+
+- Old Flutter app: set `suggestionFormUrl` to the form URL above.
+- Phase-6 Flutter app: set `suggestionPageUrl` in
+  `lib/core/constants/app_constants.dart` to the form URL above.
+
+## 5. End-to-end test
+
+1. Open the form → submit title + artist.
+2. Open the admin panel → **Suggestions** tab → card appears within seconds
+   (status line shows 🟢 Live).
+3. Paste a GitHub audio link on the card → **📤 Publish** → document lands in
+   the Firestore `songs` collection and becomes searchable.
+
+## Security note (before public launch)
+
+`firestore.rules` currently keeps `songs` and `suggestions` writes open
+because this panel has no login. Before launch, lock `update`/`delete`
+(and `songs` writes) behind an admin check — see the `TODO` comments in
+`firestore.rules`.

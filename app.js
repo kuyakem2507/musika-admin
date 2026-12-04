@@ -1,5 +1,6 @@
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js  (v5 — Smart URL Encoding)
+// MUSIKA ADMIN PANEL — app.js  (v5.1 — Fixed Parenthesis Encoding)
+// ✅ FIXED: Parentheses now STAY encoded (%28 %29) — Flutter audio player happy!
 // ✅ NEW: Auto-encodes special characters in filenames
 // ============================================================
 
@@ -31,7 +32,7 @@ const SUGGESTIONS_COLLECTION =
   (typeof SUGGESTION_SYNC !== 'undefined' && SUGGESTION_SYNC.collection) || 'suggestions';
 
 // ============================================================
-// 🔗 SMART LINK CONVERTER — v2: Auto-encodes special characters
+// 🔗 SMART LINK CONVERTER — v2.1: Parentheses STAY encoded
 // ============================================================
 
 function convertToRawUrl(url) {
@@ -98,12 +99,11 @@ function encodeFilenameInUrl(url) {
       decodedFilename = filename;
     }
 
-    // Encode the filename — handles ALL problematic characters
+    // Encode the filename — ALL special characters STAY encoded
+    // EXCEPT safe ones: ! ' * — parentheses %28 %29 STAY encoded!
     const encodedFilename = encodeURIComponent(decodedFilename)
-      .replace(/%21/g, '!')   // Keep readable where safe
+      .replace(/%21/g, '!')
       .replace(/%27/g, "'")
-      .replace(/%28/g, '(')
-      .replace(/%29/g, ')')
       .replace(/%2A/g, '*');
 
     return basePath + encodedFilename;
@@ -439,11 +439,10 @@ function renderSuggestions(suggestions) {
     } else if (s.status === 'rejected') {
       actions = `<div class="action-row">
         <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Restore</button>
-        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
-      </div>`;
+        <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>      </div>`;
     } else {
       actions = `<div class="action-row">
-        <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
+        <input type="text" id="audio-${index}" placeholder="Paste GitHub audio link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
         <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
         <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
         <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
@@ -485,7 +484,7 @@ async function publishSong(index) {
   audioUrl = convertToRawUrl(audioUrl);
 
   if (!isValidAudioUrl(audioUrl)) {
-    alert('⚠️ Please paste a valid GitHub file link (blob, raw, or raw.githubusercontent.com all work).');
+    alert('⚠️ Please paste a valid GitHub file link (blob, raw, or raw.githubusercontent.com).');
     return;
   }
 
@@ -524,7 +523,7 @@ async function publishSong(index) {
     });
 
     alert(`✅ "${suggestion.title}" by ${suggestion.artist} added!\n🔗 URL: ${audioUrl}`);
-    loadSuggestions();
+    renderSuggestions(getSuggestions());
   } catch (error) {
     console.error('Publish error:', error);
     alert('❌ Error: ' + error.message);
@@ -538,7 +537,7 @@ function rejectSong(index) {
   suggestions[index].status = 'rejected';
   saveSuggestions(suggestions);
   patchRemoteSuggestion(suggestions[index], { status: 'rejected' });
-  loadSuggestions();
+  renderSuggestions(getSuggestions());
 }
 
 function restoreSuggestion(index) {
@@ -547,7 +546,7 @@ function restoreSuggestion(index) {
   suggestions[index].status = 'pending';
   saveSuggestions(suggestions);
   patchRemoteSuggestion(suggestions[index], { status: 'pending' });
-  loadSuggestions();
+  renderSuggestions(getSuggestions());
 }
 
 function deleteSuggestion(index) {
@@ -557,7 +556,7 @@ function deleteSuggestion(index) {
   const [removed] = suggestions.splice(index, 1);
   saveSuggestions(suggestions);
   deleteRemoteSuggestion(removed);
-  loadSuggestions();
+  renderSuggestions(getSuggestions());
 }
 
 // ---------- Backup Import / Export ----------
@@ -604,7 +603,7 @@ async function importSuggestions(event) {
         }
       }
       saveSuggestions(local);
-      loadSuggestions();
+      renderSuggestions(getSuggestions());
       alert(`✅ Imported ${added} new suggestion(s).`);
     } catch (e) {
       alert('❌ Could not read backup file: ' + e.message);
@@ -658,9 +657,9 @@ function setSyncStatus(text, kind) {
 function permissionHint(error) {
   const code = error && (error.code || error.status || error.name);
   if (code === 'permission-denied' || code === 'PERMISSION_DENIED' || code === 403) {
-    return '⚠️ Firestore permission denied — check your Rules in Firebase Console → Firestore → Rules → Publish.';
+    return '⚠️ Firestore permission denied — check Rules → Publish.';
   }
-  return '⚠️ Firestore unavailable — showing suggestions saved in this browser.';
+  return '⚠️ Firestore unavailable — showing local suggestions only.';
 }
 
 function escapeHtml(text) {
@@ -695,3 +694,4 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+     

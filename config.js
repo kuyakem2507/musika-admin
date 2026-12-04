@@ -10,15 +10,13 @@
 // mode:
 //   'firestore' — suggestions submitted by users are written to the
 //                 Firestore `suggestions` collection. The admin panel
-//                 listens live (onSnapshot), so a suggestion submitted
-//                 on a phone shows up on your computer within seconds,
-//                 with no third-party service needed.
+//                 listens live (onSnapshot), so a submitted suggestion
+//                 appears on another device within seconds.
 //   'local'     — suggestions stay in this browser's localStorage only
 //                 (quick offline testing; never reaches another device).
 //
-// Prerequisite: publish the matching rules from
-// `musika_app/firestore.rules` (the `suggestions` block) in the Firebase
-// Console → Firestore Database → Rules → Publish.
+// Prerequisite: publish `firestore.rules` (the `suggestions` block) in
+// Firebase Console → Firestore Database → Rules → Publish.
 // ------------------------------------------------------------
 const SUGGESTION_SYNC = {
   mode: 'firestore',
@@ -26,13 +24,19 @@ const SUGGESTION_SYNC = {
 };
 
 // ------------------------------------------------------------
-// Firebase web app config (Firebase Console → Project Settings →
-// General → Your apps → Web app). Used by BOTH pages:
-//   * index.html  (admin panel: reads suggestions, writes approved songs)
-//   * suggest-site/suggest.html (public form: creates suggestions)
+// Firebase WEB app config (used by BOTH pages):
+//   * index.html                admin panel: reads suggestions, writes songs
+//   * suggest-site/suggest.html public form: creates suggestions
+//
+// *** FILL IN THE WEB apiKey BEFORE GOING LIVE ***
+// Firebase Console → gear Project settings → General → Your apps →
+// select the WEB app → SDK configuration → Config → copy `apiKey`
+// (starts with AIza, about 39 characters). Do NOT use the Android key
+// here. While the placeholder below stays, the pages still open but
+// Firestore features run in offline/localStorage mode.
 // ------------------------------------------------------------
 const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyDUxsRKZFbLTQZ9U4KjyVTXKmTq30IFSMA",
+  apiKey: "REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE",
   authDomain: "musika-app-fe1eb.firebaseapp.com",
   projectId: "musika-app-fe1eb",
   storageBucket: "musika-app-fe1eb.firebasestorage.app",

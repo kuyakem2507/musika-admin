@@ -1,70 +1,60 @@
-# Deploy checklist (Firestore suggestions, v4)
+# Deploy checklist — rebuilt old admin (v6)
 
-## Why this change
+The old, no-login admin panel: **Add Song** + **Suggestions** tabs, live
+Firestore suggestions, export/import backup, and the public suggest form.
 
-The old npoint.io bin only allows public `GET` reads; writes over the API are
-not open (returns 401/500), so a submitted suggestion never reached the admin
-panel on another device. Suggestions now use the Firestore `suggestions`
-collection, which the admin panel listens to live.
+## 1. Firebase Console, one time
 
-## 1. Publish Firestore rules (one time, required)
+1. **Project settings → General → Your apps → Web app → SDK configuration →
+   Config**: copy `apiKey` into `config.js` (replace
+   `REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE`).
+2. **Firestore Database → Rules**: paste `firestore.rules` from this folder
+   → **Publish**.
+3. (Optional) Authentication stays unused on this panel; no admin UID needed.
 
-1. Firebase Console → **Firestore Database → Rules**.
-2. Paste the contents of `../musika_app/firestore.rules` (the new
-   `suggestions` block is inside it).
-3. Click **Publish**.
+## 2. GitHub Pages repo (`musika-admin`)
 
-## 2. Update the GitHub Pages repo (`musika-admin`)
-
-Replace / upload these files with the ones in this folder:
+Upload these paths exactly:
 
 ```
 index.html
 app.js
 config.js
+firestore.rules
+README.md
+DEPLOY_STEPS.md
 suggest-site/suggest.html
 suggest-site/suggest.js
 ```
 
-Keep the folder structure exactly (the form loads `../config.js`).
+Repo **Settings → Pages → Deploy from a branch → `main` / root → Save**.
+Wait ~1–2 minutes.
 
-Commit and push to `main`; wait ~1 minute for GitHub Pages.
+- Admin: `https://kuyakem2507.github.io/musika-admin/`
+- Form: `https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html`
 
-## 3. Hard refresh both pages
+## 3. Hard refresh after every push
 
-- Admin: `https://kuyakem2507.github.io/musika-admin/` → `Ctrl + F5`
-- Form: `https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html` → `Ctrl + F5`
+`index.html` and `suggest.html` now use `?v=6`. On future file changes, bump
+the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
 
-(Script URLs now use `?v=5` on `app.js`; bump the number on future changes to
-avoid cached old files. The admin status line shows a specific
-"permission denied — publish the suggestions rules" message when step 1
-has not been done yet.)
+## 4. Flutter app link
 
-## 4. Flutter app URLs (already set in this workspace)
-
-`lib/core/constants/app_constants.dart`:
-
-```dart
-static const String suggestionFormUrl =
-    'https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html';
-static const String adminPanelUrl =
-    'https://kuyakem2507.github.io/musika-admin/';
-```
-
-Apply the same two lines in your Android/Windows project copy, then
-`flutter pub get` and rebuild.
+- Old Flutter app: set `suggestionFormUrl` to the form URL above.
+- Phase-6 Flutter app: set `suggestionPageUrl` in
+  `lib/core/constants/app_constants.dart` to the form URL above.
 
 ## 5. End-to-end test
 
-1. Open the form → submit a title + artist (e.g. "Hangin" / "Yno").
-2. Open the admin panel → **Suggestions** tab → the card appears within
-   seconds (status line shows 🟢 Live).
-3. Paste a GitHub audio link on the card → **📤 Publish** → song lands in
-   Firestore `songs` and is searchable in the app.
+1. Open the form → submit title + artist.
+2. Open the admin panel → **Suggestions** tab → card appears within seconds
+   (status line shows 🟢 Live).
+3. Paste a GitHub audio link on the card → **📤 Publish** → document lands in
+   the Firestore `songs` collection and becomes searchable.
 
-## Notes
+## Security note (before public launch)
 
-- Submissions made while offline are kept in the browser backup and merge
-  in when the panel opens online.
-- Before public launch, lock writes in `firestore.rules` (`songs` and
-  `suggestions` update/delete) to `isAdmin()`.
+`firestore.rules` currently keeps `songs` and `suggestions` writes open
+because this panel has no login. Before launch, lock `update`/`delete`
+(and `songs` writes) behind an admin check — see the `TODO` comments in
+`firestore.rules`.

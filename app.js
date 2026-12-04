@@ -16,15 +16,23 @@
 // ------------------------------------------------------------
 // Firebase — reads FIREBASE_CONFIG + SUGGESTION_SYNC from config.js
 // ------------------------------------------------------------
+// True only when a real Web API key (starts with AIza) was pasted in config.js.
+const CONFIG_READY =
+  typeof FIREBASE_CONFIG !== 'undefined' &&
+  FIREBASE_CONFIG &&
+  typeof FIREBASE_CONFIG.apiKey === 'string' &&
+  FIREBASE_CONFIG.apiKey.startsWith('AIza') &&
+  FIREBASE_CONFIG.apiKey.length >= 35;
+
 let db = null;
 try {
-  if (typeof firebase !== 'undefined' &&
-      typeof FIREBASE_CONFIG !== 'undefined' &&
-      FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) {
+  if (typeof firebase !== 'undefined' && CONFIG_READY) {
     firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
+  } else if (typeof firebase === 'undefined') {
+    console.warn('⚠️ Firebase SDK did not load (network or blocked script).');
   } else {
-    console.warn('⚠️ Firebase config missing (config.js) — Firestore features are disabled.');
+    console.warn('⚠️ Firebase config not ready (config.js apiKey) — offline/local mode only.');
   }
 } catch (error) {
   console.error('❌ Firebase init failed:', error);
@@ -131,7 +139,9 @@ async function addSong() {
   }
 
   if (!db) {
-    showMessage(messageBox, '❌ Firestore is not configured — check config.js (Firebase settings).', 'error');
+    showMessage(messageBox, CONFIG_READY
+      ? '❌ Firestore did not start — check the console (F12) and your internet connection.'
+      : '❌ Setup needed: paste the Web apiKey from Firebase Console → Project settings → General → Your apps (Web) into config.js.', 'error');
     return;
   }
 
@@ -267,7 +277,9 @@ function sortNewestFirst(list) {
 
 function startSuggestionListener() {
   if (!db) {
-    setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
+    setSyncStatus(CONFIG_READY
+      ? '⚠️ Firestore unavailable — showing suggestions saved in this browser.'
+      : '⚠️ Setup: paste the Web apiKey into config.js, then publish firestore.rules.', 'offline');
     return;
   }
   if (suggestionUnsub) return;

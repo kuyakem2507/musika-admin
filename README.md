@@ -10,7 +10,7 @@ Two parts that work together:
 | `suggest-site/suggest.html` | Public form users open from the Flutter app ("Suggest a Song") |
 | `suggest-site/suggest.js` | Form logic: validation, Firestore write, local offline backup |
 
-## How suggestions reach the admin panel (rebuilt v6)
+## How suggestions reach the admin panel (v4)
 
 1. User taps **Suggest a Song** in the Musika Flutter app → opens `suggest.html`.
 2. User enters **Song Title**, **Artist Name**, optional name → Submit.
@@ -23,21 +23,22 @@ Two parts that work together:
    the song is written to the Firestore `songs` collection and becomes
    searchable in the app. The suggestion card is marked **Added**.
 
-> Why Firestore instead of npoint.io: npoint.io only allows public `GET`
-> reads; writes over the API are not open, so submitted suggestions never
-> left the submitting browser. Firestore syncs across phones and desktops.
+> Why Firestore instead of npoint.io: npoint.io is a one-way store — only
+> `GET` reads are available publicly; create/update writes over the API are
+> not open (they return 401/500), so submitted suggestions never left the
+> submitting browser. Firestore is already configured for this project, free
+> for this usage level, and syncs across phones and desktops.
 
 ## 1. One-time Firestore setup (required)
 
-1. Firebase Console → **Project settings → General → Your apps → Web app** →
-   **SDK configuration → Config** → copy `apiKey` into `config.js`
-   (replaces the `REPLACE_WITH_WEB_API_KEY_...` placeholder). Do not use the
-   Android key here.
-2. Firebase Console → **Firestore Database → Rules** → paste the contents of
-   `firestore.rules` (shipped in this folder, with the `suggestions` block)
-   → **Publish**.
-3. `config.js` keeps `mode: 'firestore'`. Set it to `'local'` only for
-   offline testing in a single browser.
+1. Firebase Console → **Firestore Database → Rules**.
+2. Paste the contents of `musika_app/firestore.rules` (includes the new
+   `suggestions` block) → **Publish**.
+3. Keep the `FIREBASE_CONFIG` values in `config.js` matching your web app
+   (Firebase Console → Project Settings → General → Your apps → Web app).
+
+`config.js` ships with `mode: 'firestore'`. Set it to `'local'` only for
+offline testing in a single browser.
 
 ## 2. Host free on GitHub Pages (recommended)
 
@@ -47,23 +48,21 @@ Two parts that work together:
    index.html
    app.js
    config.js
-   logo.png
-   firestore.rules
    suggest-site/suggest.html
    suggest-site/suggest.js
    ```
 3. Repo **Settings → Pages → Source: Deploy from a branch → `main` / root → Save**.
 4. Wait ~1–2 minutes. Your URLs:
-   - Admin panel: `https://kuyakem2507.github.io/musika-admin/`
-   - Suggest form: `https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html`
-5. Put the form URL in the Flutter app:
-   `musika_app/lib/core/constants/app_constants.dart` → `suggestionPageUrl`.
+   - Admin panel: `https://YOUR-USERNAME.github.io/musika-admin/`
+   - Suggest form: `https://YOUR-USERNAME.github.io/musika-admin/suggest-site/suggest.html`
+5. Put those URLs in the Flutter app (`lib/core/constants/app_constants.dart`
+   → `suggestionFormUrl` / `adminPanelUrl`).
 
 ### After every code update (avoid the old-cached-page problem)
 
-`index.html` loads `config.js?v=6`, `app.js?v=6` and `logo.png?v=6`;
-`suggest.html` loads `suggest.js?v=6`. Bump the number whenever you change
-those files, commit, wait ~1 minute, then `Ctrl + F5`.
+`index.html` loads `config.js?v=4` and `app.js?v=4`; `suggest.html` loads
+`suggest.js?v=4`. Bump the number (e.g. `?v=5`) whenever you change those
+files, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 3. Reviewing suggestions in the admin panel
 
@@ -86,17 +85,16 @@ those files, commit, wait ~1 minute, then `Ctrl + F5`.
   the collection the Flutter app reads for search and playback.
 - The legacy `song_suggestions` collection is no longer written; old documents
   can be deleted in the Firebase Console.
-- Rules keep `songs` and `suggestions` writes open because this panel has no
-  login. Keep the project private while testing; add access control before a
-  public launch.
+- Current rules keep `songs` and `suggestions` writes open because there is no
+  admin login yet. Before publishing publicly, lock writes to `isAdmin()`
+  (see the `TODO` comments in `firestore.rules`).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Status line: "paste the Web apiKey into config.js" | Copy the Web app `apiKey` from Firebase Console → Project settings → General → Your apps (Web) into `config.js`, push, hard-refresh. |
 | Form submits but admin list stays empty | Confirm the `suggestions` block in `firestore.rules` was **Published** in the Firebase Console. Check the form's browser console for a Firestore permission error; bump `?v=` and hard-refresh. |
-| Status line says "Firestore unavailable" | Internet outage, placeholder/wrong key in `config.js`, or rules not published. Cards submitted while offline are kept in the browser backup. |
+| Status line says "Firestore unavailable" | Internet outage, wrong `FIREBASE_CONFIG` in `config.js`, or rules not published. Cards submitted while offline are kept in the browser backup. |
 | Button "Add Song" does nothing / console says `addSong is not defined` | A duplicate top-level `const` crashed `app.js`. Keep `FIREBASE_CONFIG`/`SUGGESTION_SYNC` declared only in `config.js`, bump `?v=`, hard refresh (`Ctrl+F5`). |
 | Link rejected as invalid | Only GitHub file links (blob / raw / raw.githubusercontent) are accepted; the panel converts them automatically. A repo home page or folder link cannot be used as audio. |
 | New song doesn't appear in app search | Reopen Discover; check the document landed in `songs` in the Firebase Console. |

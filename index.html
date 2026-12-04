@@ -33,16 +33,6 @@
       padding-top: 20px;
     }
 
-    header .logo {
-      width: 72px;
-      height: 72px;
-      object-fit: cover;
-      border-radius: 20px;
-      display: block;
-      margin: 0 auto 14px;
-      box-shadow: 0 0 26px rgba(168, 85, 247, 0.45);
-    }
-
     header h1 {
       font-size: 2rem;
       background: linear-gradient(90deg, rgb(102, 126, 234), rgb(118, 75, 162));
@@ -342,8 +332,7 @@
 <body>
   <div class="container">
     <header>
-      <img class="logo" src="logo.png?v=6" alt="Musika logo">
-      <h1>Musika — Admin Panel</h1>
+      <h1>🎵 Musika — Admin Panel</h1>
       <p>Approve song suggestions, then publish them to the library.</p>
     </header>
 
@@ -411,10 +400,10 @@
     </div>
   </div>
 
-  <!-- ?v=6 forces browsers/GitHub Pages to load the newest files after an update.
-       Bump the number whenever you change these scripts. -->
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <!-- ?v=5 forces browsers/GitHub Pages to load the newest files after an update.
+       Bump the number (e.g. ?v=6) whenever you change these scripts. -->
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=5"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {

@@ -36,7 +36,7 @@ const SUGGESTION_SYNC = {
 // Firestore features run in offline/localStorage mode.
 // ------------------------------------------------------------
 const FIREBASE_CONFIG = {
-  apiKey: "REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE",
+  apiKey: "AIzaSyDUxsRKZFbLTQZ9U4KjyVTXKmTq30IFSMA",
   authDomain: "musika-app-fe1eb.firebaseapp.com",
   projectId: "musika-app-fe1eb",
   storageBucket: "musika-app-fe1eb.firebasestorage.app",
@@ -44,3 +44,4 @@ const FIREBASE_CONFIG = {
   appId: "1:677116011367:web:6c54845a911c5e648005c2",
   measurementId: "G-61C0R3J2ZZ"
 };
+

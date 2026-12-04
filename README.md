@@ -47,21 +47,23 @@ Two parts that work together:
    index.html
    app.js
    config.js
+   logo.png
+   firestore.rules
    suggest-site/suggest.html
    suggest-site/suggest.js
    ```
 3. Repo **Settings → Pages → Source: Deploy from a branch → `main` / root → Save**.
 4. Wait ~1–2 minutes. Your URLs:
-   - Admin panel: `https://YOUR-USERNAME.github.io/musika-admin/`
-   - Suggest form: `https://YOUR-USERNAME.github.io/musika-admin/suggest-site/suggest.html`
-5. Put those URLs in the Flutter app (`lib/core/constants/app_constants.dart`
-   → `suggestionFormUrl` / `adminPanelUrl`).
+   - Admin panel: `https://kuyakem2507.github.io/musika-admin/`
+   - Suggest form: `https://kuyakem2507.github.io/musika-admin/suggest-site/suggest.html`
+5. Put the form URL in the Flutter app:
+   `musika_app/lib/core/constants/app_constants.dart` → `suggestionPageUrl`.
 
 ### After every code update (avoid the old-cached-page problem)
 
-`index.html` loads `config.js?v=6` and `app.js?v=6`; `suggest.html` loads
-`suggest.js?v=6`. Bump the number whenever you change those files, commit,
-wait ~1 minute, then `Ctrl + F5`.
+`index.html` loads `config.js?v=6`, `app.js?v=6` and `logo.png?v=6`;
+`suggest.html` loads `suggest.js?v=6`. Bump the number whenever you change
+those files, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 3. Reviewing suggestions in the admin panel
 

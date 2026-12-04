@@ -20,6 +20,7 @@ Upload these paths exactly:
 index.html
 app.js
 config.js
+logo.png
 firestore.rules
 README.md
 DEPLOY_STEPS.md

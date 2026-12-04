@@ -2,33 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Admin = signed in AND has a document in the "admins" collection
-    // whose ID is their user ID (you create it once in the console).
-    function isAdmin() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
-    }
-
-    // Music library. The Musika app only reads it.
-    // The Music Organizer app writes it. It has no login yet, so writes are
-    // open for now. TODO: change to "allow write: if isAdmin();" after you
-    // add an admin login to the Organizer.
+    // Music library. The Musika app only reads it; the admin panel writes it.
+    // This build has NO sign-in, so writes are open. Keep your project/hosting
+    // private while you develop; add access control before a public launch.
     match /songs/{songId} {
       allow read: if true;
       allow create, update, delete: if true;
     }
 
-    // Each person can only check whether THEIR OWN admin document exists.
-    match /admins/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
-      allow list, write: if false;
-    }
-
-    // Community suggestions collected by the public web form
-    // (suggest-site/suggest.html) and reviewed in the web admin panel.
-    // Anyone can create a pending suggestion; the admin panel updates
-    // status / audio link and deletes. TODO: lock update, delete to
-    // isAdmin() once the admin panel has a login.
+    // Community suggestions collected by the public form
+    // (suggest-site/suggest.html) and reviewed in the admin panel.
+    // Anyone may create a pending suggestion; the admin panel updates the
+    // status / audio link and deletes records.
     match /suggestions/{suggestionId} {
       allow read: if true;
 
@@ -48,34 +33,10 @@ service cloud.firestore {
       allow update, delete: if true;
     }
 
-    // Legacy user suggestions (kept for old documents only).
-    // The Flutter app no longer writes here: suggestions are collected by the
-    // public web form and published to "songs" from the web admin panel.
+    // Legacy suggestions from older builds (old documents only).
+    // The Flutter app no longer writes here.
     match /song_suggestions/{key} {
-      // Readable by the old admin review screen; writes are kept for safety.
-      allow get: if true;
-      allow list: if isAdmin();
-
-      allow create: if request.resource.data.keys().hasOnly(
-            ['key', 'songTitle', 'artistName', 'suggestedBy', 'suggestedAt', 'status'])
-        && request.resource.data.key == key
-        && request.resource.data.status == 'pending'
-        && request.resource.data.suggestedAt == request.time
-        && request.resource.data.songTitle is string
-        && request.resource.data.songTitle.size() > 0
-        && request.resource.data.songTitle.size() <= 100
-        && request.resource.data.artistName is string
-        && request.resource.data.artistName.size() > 0
-        && request.resource.data.artistName.size() <= 100
-        && (request.resource.data.suggestedBy == null
-            || (request.resource.data.suggestedBy is string
-                && request.resource.data.suggestedBy.size() <= 100));
-
-      // Admin can only change the status.
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status in ['pending', 'added', 'rejected'];
-      allow delete: if isAdmin();
+      allow read, write: if true;
     }
   }
 }

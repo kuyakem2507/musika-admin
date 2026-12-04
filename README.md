@@ -86,9 +86,9 @@ those files, commit, wait ~1 minute, then `Ctrl + F5`.
   the collection the Flutter app reads for search and playback.
 - The legacy `song_suggestions` collection is no longer written; old documents
   can be deleted in the Firebase Console.
-- Current rules keep `songs` and `suggestions` writes open because there is no
-  admin login yet. Before publishing publicly, lock writes to `isAdmin()`
-  (see the `TODO` comments in `firestore.rules`).
+- Rules keep `songs` and `suggestions` writes open because this panel has no
+  login. Keep the project private while testing; add access control before a
+  public launch.
 
 ## Troubleshooting
 

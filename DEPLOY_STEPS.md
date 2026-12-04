@@ -9,8 +9,8 @@ Firestore suggestions, export/import backup, and the public suggest form.
    Config**: copy `apiKey` into `config.js` (replace
    `REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE`).
 2. **Firestore Database → Rules**: paste `firestore.rules` from this folder
-   → **Publish**.
-3. (Optional) Authentication stays unused on this panel; no admin UID needed.
+   → **Publish**. This build has no sign-in, so no Authentication settings or
+   `admins` documents are needed.
 
 ## 2. GitHub Pages repo (`musika-admin`)
 
@@ -53,9 +53,9 @@ the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
 3. Paste a GitHub audio link on the card → **📤 Publish** → document lands in
    the Firestore `songs` collection and becomes searchable.
 
-## Security note (before public launch)
+## Access note (before public launch)
 
-`firestore.rules` currently keeps `songs` and `suggestions` writes open
-because this panel has no login. Before launch, lock `update`/`delete`
-(and `songs` writes) behind an admin check — see the `TODO` comments in
-`firestore.rules`.
+This panel has no sign-in and `firestore.rules` keeps `songs` and
+`suggestions` writes open. That is fine for development and a trusted group;
+keep the repo and Firebase project private while testing. If the panel ever
+goes public, add access control (or a login) before sharing the link.

@@ -149,7 +149,10 @@ async function pushToFirestore(suggestion) {
       artist: suggestion.artist,
       suggestedBy: suggestion.suggestedBy,
       status: 'pending',
-      suggestedAt: suggestion.suggestedAt,
+      // A real server timestamp (not the local ISO string) so the admin
+      // panel and the Musika app sort suggestions consistently regardless
+      // of where each one came from.
+      suggestedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
     return 'saved';
   } catch (error) {

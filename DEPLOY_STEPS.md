@@ -1,4 +1,4 @@
-# Deploy checklist — rebuilt old admin (v6)
+# Deploy checklist — rebuilt old admin (v7)
 
 The old, no-login admin panel: **Add Song** + **Suggestions** tabs, live
 Firestore suggestions, export/import backup, and the public suggest form.
@@ -20,11 +20,13 @@ Upload these paths exactly:
 index.html
 app.js
 config.js
+logo.png
 firestore.rules
 README.md
 DEPLOY_STEPS.md
 suggest-site/suggest.html
 suggest-site/suggest.js
+suggest-site/logo.png
 ```
 
 Repo **Settings → Pages → Deploy from a branch → `main` / root → Save**.
@@ -35,7 +37,7 @@ Wait ~1–2 minutes.
 
 ## 3. Hard refresh after every push
 
-`index.html` and `suggest.html` now use `?v=6`. On future file changes, bump
+`index.html` and `suggest.html` now use `?v=7`. On future file changes, bump
 the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 4. Flutter app link

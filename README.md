@@ -10,18 +10,25 @@ Two parts that work together:
 | `suggest-site/suggest.html` | Public form users open from the Flutter app ("Suggest a Song") |
 | `suggest-site/suggest.js` | Form logic: validation, Firestore write, local offline backup |
 
-## How suggestions reach the admin panel (rebuilt v6)
+## How suggestions reach the admin panel (v7)
 
-1. User taps **Suggest a Song** in the Musika Flutter app → opens `suggest.html`.
-2. User enters **Song Title**, **Artist Name**, optional name → Submit.
-3. The form writes the suggestion to the Firestore **`suggestions`** collection
-   (cross-device, real-time). It also keeps a local browser backup for offline
-   submissions.
-4. You open the admin panel → **Suggestions** tab → the card appears within
-   seconds (live `onSnapshot` listener), on any device.
-5. Paste the GitHub file link (any format — auto-converts) → **📤 Publish** →
-   the song is written to the Firestore `songs` collection and becomes
-   searchable in the app. The suggestion card is marked **Added**.
+A suggestion can come from either place — both write to the same Firestore
+`suggestions` collection with the same field names, so they show up side by
+side here:
+
+- **Inside the Musika app**: "Suggest this song" opens a native bottom
+  sheet that writes straight to Firestore (no browser involved).
+- **This standalone form** (`suggest-site/suggest.html`): for anyone who
+  opens the link directly (shared on social media, a QR code, etc.). It
+  also keeps a local browser backup for offline submissions.
+
+Either way:
+1. The suggestion document appears in the admin panel's **Suggestions**
+   tab within seconds (live `onSnapshot` listener), on any device.
+2. Paste the GitHub file link (any format — auto-converts) → **📤 Publish**.
+   The song length is read from the file automatically, and the song is
+   written to the Firestore `songs` collection and becomes searchable in
+   the app. The suggestion card is marked **Added**.
 
 > Why Firestore instead of npoint.io: npoint.io only allows public `GET`
 > reads; writes over the API are not open, so submitted suggestions never
@@ -47,8 +54,10 @@ Two parts that work together:
    index.html
    app.js
    config.js
+   logo.png
    suggest-site/suggest.html
    suggest-site/suggest.js
+   suggest-site/logo.png
    ```
 3. Repo **Settings → Pages → Source: Deploy from a branch → `main` / root → Save**.
 4. Wait ~1–2 minutes. Your URLs:
@@ -59,13 +68,19 @@ Two parts that work together:
 
 ### After every code update (avoid the old-cached-page problem)
 
-`index.html` loads `config.js?v=6` and `app.js?v=6`; `suggest.html` loads
-`suggest.js?v=6`. Bump the number whenever you change those files, commit,
-wait ~1 minute, then `Ctrl + F5`.
+`index.html` loads `config.js?v=7` and `app.js?v=7`; `suggest.html` loads
+`suggest.js?v=7` and shows the Musika logo. Bump the number whenever you
+change those files, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 3. Reviewing suggestions in the admin panel
 
-- **Pending** — paste any GitHub file link (auto-converts to raw) → **📤 Publish**.
+- **Pending** — paste any GitHub file link (auto-converts to raw; blob, raw,
+  `raw.githubusercontent.com`, Git-LFS `media.githubusercontent.com` and
+  GitHub Pages links all work; a folder or repo-home link is rejected with
+  an explanation instead of being saved broken) → **📤 Publish**. The song
+  length is read straight from the audio file when the browser can do so
+  (shown next to the success message); you can still type a length by hand
+  in "Add Song" if you'd rather set it yourself.
   The card becomes **✅ Added** and the song appears in the app's search
   immediately (Firestore `songs` collection).
 - **✖ Reject** — sends a card to rejected; **↩️ Restore** sends it back to pending.
@@ -77,16 +92,24 @@ wait ~1 minute, then `Ctrl + F5`.
 
 ## 4. Firestore side
 
-- Collection `suggestions/{id}`: created by the public form with
-  `title`, `artist`, `suggestedBy`, `status: 'pending'`, `suggestedAt`.
+- Collection `suggestions/{id}`: created by the public form or by the
+  Musika app's in-app form, both with `title`, `artist`, `suggestedBy`,
+  `status: 'pending'`, `suggestedAt` (a real Firestore server timestamp).
   The admin panel updates `status`, `audioUrl`, `publishedAt`.
-- Collection `songs/{id}`: written when a suggestion is published; this is
-  the collection the Flutter app reads for search and playback.
-- The legacy `song_suggestions` collection is no longer written; old documents
-  can be deleted in the Firebase Console.
+- Collection `songs/{id}`: written when a song is added (Add Song tab) or
+  a suggestion is published; this is the collection the Musika app reads
+  for search and playback, with `title`, `artist`, `audioUrl`, `duration`,
+  `addedAt`.
+- The legacy `song_suggestions` collection (from an older Flutter-only
+  build) is no longer used by either app or covered by the rules below —
+  any old documents there are just inert and can be deleted from the
+  Firebase Console whenever convenient.
 - Current rules keep `songs` and `suggestions` writes open because there is no
   admin login yet. Before publishing publicly, lock writes to `isAdmin()`
   (see the `TODO` comments in `firestore.rules`).
+- `firestore.rules` in this folder must stay identical to the copy in the
+  Musika Flutter project's `firestore.rules` — one Firebase project, one
+  set of rules.
 
 ## Troubleshooting
 
@@ -96,6 +119,7 @@ wait ~1 minute, then `Ctrl + F5`.
 | Form submits but admin list stays empty | Confirm the `suggestions` block in `firestore.rules` was **Published** in the Firebase Console. Check the form's browser console for a Firestore permission error; bump `?v=` and hard-refresh. |
 | Status line says "Firestore unavailable" | Internet outage, placeholder/wrong key in `config.js`, or rules not published. Cards submitted while offline are kept in the browser backup. |
 | Button "Add Song" does nothing / console says `addSong is not defined` | A duplicate top-level `const` crashed `app.js`. Keep `FIREBASE_CONFIG`/`SUGGESTION_SYNC` declared only in `config.js`, bump `?v=`, hard refresh (`Ctrl+F5`). |
-| Link rejected as invalid | Only GitHub file links (blob / raw / raw.githubusercontent) are accepted; the panel converts them automatically. A repo home page or folder link cannot be used as audio. |
+| Link rejected as invalid | Only GitHub file links (blob / raw / raw.githubusercontent / Git-LFS media / GitHub Pages) are accepted; the panel converts them automatically. The on-screen message says exactly why a link was rejected (folder link, repo home page, wrong file type, etc.) — fix that and paste again. |
+| Duration stays 0 / wasn't detected | Some browsers (or some audio formats) can't read the file's length without downloading it first; this can happen over a slow connection or with an unusual codec. Type the length in seconds by hand in "Add Song", or leave it — the app still plays the song fine with `duration: 0`. |
 | New song doesn't appear in app search | Reopen Discover; check the document landed in `songs` in the Firebase Console. |
 | Browser keeps showing old behavior after an update | Bump the `?v=` numbers on the script tags, commit, wait ~1 minute, then `Ctrl + F5`. |

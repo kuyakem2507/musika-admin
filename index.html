@@ -240,11 +240,15 @@
     }
 
     #convertedPreview {
-      color: #34d399;
       font-size: 0.78rem;
       margin-top: 6px;
       display: none;
+      word-break: break-all;
     }
+
+    #convertedPreview.preview-ok { color: #34d399; }
+    #convertedPreview.preview-warn { color: #fbbf24; }
+    #convertedPreview.preview-err { color: #f87171; }
 
     /* Suggestion List */
     .suggestion-item {
@@ -342,7 +346,7 @@
 <body>
   <div class="container">
     <header>
-      <img class="logo" src="logo.png?v=6" alt="Musika logo">
+      <img class="logo" src="logo.png?v=7" alt="Musika logo">
       <h1>Musika — Admin Panel</h1>
       <p>Approve song suggestions, then publish them to the library.</p>
     </header>
@@ -372,8 +376,8 @@
 
         <div class="form-group">
           <label for="duration">Duration (seconds)</label>
-          <input type="number" id="duration" placeholder="e.g. 200">
-          <div class="helper">3:20 = 200 seconds — optional</div>
+          <input type="number" id="duration" placeholder="e.g. 200 — leave blank to auto-detect">
+          <div class="helper">3:20 = 200 seconds. Leave blank and it's read straight from the audio file once you paste the link below.</div>
         </div>
 
         <div class="form-group">
@@ -411,10 +415,10 @@
     </div>
   </div>
 
-  <!-- ?v=6 forces browsers/GitHub Pages to load the newest files after an update.
+  <!-- ?v=7 forces browsers/GitHub Pages to load the newest files after an update.
        Bump the number whenever you change these scripts. -->
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {

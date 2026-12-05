@@ -1,16 +1,23 @@
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js  (v4 — Firestore suggestions)
+// MUSIKA ADMIN PANEL — app.js  (v7 — robust link converter + auto duration)
 // Part 1: Add songs to the Firestore "songs" library.
-// Part 2: Receive song suggestions from the public web form via the
+// Part 2: Receive song suggestions from the public web form AND from the
+//         Musika app's own "Suggest this song" sheet, via the shared
 //         Firestore `suggestions` collection (live listener), review
 //         them, and publish approved ones into the library.
-// ✅ Changes vs v3:
-//   - Suggestions live in Firestore (cross-device, real-time) instead
-//     of the npoint.io bin, whose public write API is unavailable.
-//   - publish / reject / restore / delete write the status back to the
-//     suggestion's Firestore document.
-//   - Firestore init guarded; missing config never breaks the page.
-//   - Robust auto-converter for every GitHub link format.
+// ✅ Changes vs v6:
+//   - Rewritten link converter: accepts blob / raw / raw.githubusercontent
+//     / media.githubusercontent (LFS) / github.io links, with or without
+//     refs/heads/<branch>, query strings (?raw=true, ?token=...) or
+//     #fragments; fixes spaces and special characters in filenames;
+//     cleans up pasted text (quotes, <angle brackets>, [markdown](links));
+//     rejects folder/repo-home links with a clear reason instead of
+//     silently saving a broken link.
+//   - Song length is auto-detected from the audio file itself (when the
+//     browser can read it) and fills the Duration field automatically —
+//     for both "Add Song" and "Publish" on a suggestion.
+//   - Suggestions written/updated by this panel always use a real
+//     Firestore server timestamp (serverTimestamp()), never a text date.
 // ============================================================
 
 // ------------------------------------------------------------
@@ -45,60 +52,201 @@ const SUGGESTIONS_COLLECTION =
 // 🔗 SMART LINK CONVERTER — accepts every GitHub link style
 // ============================================================
 
-function convertToRawUrl(url) {
-  let raw = String(url || '').trim();
-  if (!raw) return '';
+const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'weba', 'webm', 'mp4', 'm4b', 'aiff', 'aif', 'amr', '3gp'];
+const NOT_AUDIO_EXT = ['md', 'markdown', 'html', 'htm', 'txt', 'json', 'js', 'css', 'zip', 'rar', '7z', 'pdf', 'yml', 'yaml', 'xml', 'dart', 'csv', 'gitignore', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
 
-  if (/^https?:\/\/raw\.githubusercontent\.com\//i.test(raw)) {
-    return raw;
+/**
+ * Pulls the link out of whatever was pasted. A link that starts at the very
+ * beginning of the (trimmed) text is kept whole, spaces and all — a song
+ * file name can legitimately contain spaces ("Die With A Smile.mp3"), and
+ * convertGithubLink() percent-encodes them correctly afterwards. A link
+ * found further into a longer sentence ("Here's the link: https://... —
+ * thanks!") stops at the first space instead, since in that case the
+ * words after it are prose, not part of the file path.
+ */
+function cleanLinkInput(input) {
+  let text = String(input == null ? '' : input).trim();
+  if (!text) return '';
+
+  const md = text.match(/\]\((https?:\/\/[^)]+)\)/i); // [label](url)
+  if (md) return md[1].trim();
+
+  text = text.replace(/^[\s"'<>“”‘’]+|[\s"'<>“”‘’]+$/g, '');
+
+  const schemeIndex = text.search(/https?:\/\//i);
+  if (schemeIndex === 0) {
+    return text;
+  }
+  if (schemeIndex > 0) {
+    const found = text.slice(schemeIndex).match(/^https?:\/\/[^\s"'<>“”‘’]+/i);
+    if (found) return found[0].replace(/[),.;]+$/, '');
   }
 
-  try {
-    const u = new URL(raw);
-    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  if (/^(www\.)?github\.com\//i.test(text) ||
+      /^raw\.githubusercontent\.com\//i.test(text) ||
+      /^media\.githubusercontent\.com\//i.test(text)) {
+    return 'https://' + text;
+  }
+  return text;
+}
 
-    if (host === 'github.com') {
-      const parts = u.pathname.split('/').filter(Boolean);
-      if (parts.length >= 4 && (parts[2] === 'blob' || parts[2] === 'raw')) {
-        const owner = parts[0];
-        const repo = parts[1];
+/** Decodes (if already encoded) then encodes each path piece exactly once. */
+function encodeSegment(segment) {
+  let decoded = segment;
+  try { decoded = decodeURIComponent(segment); } catch (e) { /* keep as is */ }
+  return encodeURIComponent(decoded).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
 
-        let ref;
-        let filePathStart;
-        if (parts[3] === 'refs' && (parts[4] === 'heads' || parts[4] === 'tags')) {
-          ref = parts[3] + '/' + parts[4] + '/' + parts[5];
-          filePathStart = 6;
-        } else {
-          ref = parts[3];
-          filePathStart = 4;
-        }
+function pathSegments(pathname) {
+  return pathname.split('/').filter((s) => s.length > 0);
+}
 
-        const normalizedRef = ref
-          .replace(/^refs\/heads\//, '')
-          .replace(/^refs\/tags\//, '');
-        const filePath = parts.slice(filePathStart).join('/');
+function extensionOf(path) {
+  const last = String(path).split('/').pop() || '';
+  const dot = last.lastIndexOf('.');
+  return dot > 0 ? last.slice(dot + 1).toLowerCase() : '';
+}
 
-        if (owner && repo && normalizedRef && filePath) {
-          return `https://raw.githubusercontent.com/${owner}/${repo}/${normalizedRef}/${filePath}`;
-        }
-      }
+function stripRefPrefix(parts, start) {
+  // refs/heads/<branch> or refs/tags/<tag> -> <branch>
+  if (parts[start] === 'refs' && (parts[start + 1] === 'heads' || parts[start + 1] === 'tags') && parts[start + 2]) {
+    return { ref: parts[start + 2], next: start + 3 };
+  }
+  return { ref: parts[start], next: start + 1 };
+}
 
-      if (parts[2] === 'blob' || parts[2] === 'raw') {
-        u.searchParams.set('raw', 'true');
-        return u.toString();
-      }
+function failConvert(reason) {
+  return { ok: false, url: '', reason, warning: '' };
+}
+
+/**
+ * convertGithubLink(input) -> { ok, url, reason, warning }
+ * Accepts github.com blob/raw/blame links, raw.githubusercontent.com,
+ * media.githubusercontent.com (Git LFS), github.io Pages links, and
+ * github.com/.../releases/download/... links.
+ */
+function convertGithubLink(input) {
+  const cleaned = cleanLinkInput(input);
+  if (!cleaned) return failConvert('Paste a GitHub file link first.');
+
+  let u;
+  try { u = new URL(cleaned); } catch (e) {
+    return failConvert('That does not look like a link. Copy it from your musika-audio-files repository on GitHub.');
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return failConvert('Only http(s) links can be used.');
+
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const parts = pathSegments(u.pathname);
+  let owner, repo, ref, pathParts, finalUrl;
+
+  if (host === 'github.com') {
+    if (parts.length < 2) return failConvert('That is a GitHub profile page. Open the song file in your repo and copy its link.');
+    owner = parts[0]; repo = parts[1];
+    const mode = parts[2];
+
+    if (parts.length === 2 || !mode) {
+      return failConvert('That is the repository home page. Open the song file inside the repo and copy that link.');
     }
-  } catch (err) {
-    console.warn('Link converter: could not parse URL:', raw, err);
+    if (mode === 'tree') return failConvert('That link points to a folder. Click the song file itself, then copy its link.');
+    if (mode === 'releases' && parts[3] === 'download' && parts.length >= 6) {
+      pathParts = parts.slice(4);
+      finalUrl = 'https://github.com/' + [owner, repo, 'releases', 'download'].concat(pathParts.map(encodeSegment)).join('/');
+    } else if (mode === 'blob' || mode === 'raw' || mode === 'blame') {
+      if (parts.length < 5) return failConvert('That link has no file name in it. Open the song file and copy its link.');
+      const r = stripRefPrefix(parts, 3);
+      ref = r.ref;
+      pathParts = parts.slice(r.next);
+      if (!ref || !pathParts.length) return failConvert('That link has no file name in it. Open the song file and copy its link.');
+      finalUrl = 'https://raw.githubusercontent.com/' + [owner, repo, ref].map(encodeSegment).join('/') + '/' + pathParts.map(encodeSegment).join('/');
+    } else {
+      return failConvert('That GitHub link is not a file link. Open the song file in your repo and copy its link.');
+    }
+  } else if (host === 'raw.githubusercontent.com') {
+    if (parts.length < 4) return failConvert('That raw link has no file name in it.');
+    owner = parts[0]; repo = parts[1];
+    const rr = stripRefPrefix(parts, 2);
+    ref = rr.ref;
+    pathParts = parts.slice(rr.next);
+    if (!pathParts.length) return failConvert('That raw link has no file name in it.');
+    finalUrl = 'https://raw.githubusercontent.com/' + [owner, repo, ref].map(encodeSegment).join('/') + '/' + pathParts.map(encodeSegment).join('/');
+  } else if (host === 'media.githubusercontent.com') {
+    // Git LFS files: /media/OWNER/REPO/REF/path
+    if (parts.length < 5 || parts[0] !== 'media') return failConvert('That media link is incomplete.');
+    pathParts = parts.slice(4);
+    finalUrl = 'https://media.githubusercontent.com/media/' + parts.slice(1, 4).map(encodeSegment).join('/') + '/' + pathParts.map(encodeSegment).join('/');
+  } else if (/\.github\.io$/.test(host)) {
+    if (!parts.length) return failConvert('That GitHub Pages link has no file name in it.');
+    pathParts = parts;
+    finalUrl = 'https://' + host + '/' + parts.map(encodeSegment).join('/');
+  } else {
+    return failConvert('Only GitHub links work here (github.com or raw.githubusercontent.com). Upload the song to your musika-audio-files repo first.');
   }
 
-  return raw;
+  const ext = extensionOf(pathParts.join('/'));
+  let warning = '';
+  if (AUDIO_EXT.indexOf(ext) === -1) {
+    if (NOT_AUDIO_EXT.indexOf(ext) !== -1) {
+      return failConvert('That file (.' + ext + ') is not an audio file.');
+    }
+    warning = ext
+      ? 'Unusual file type (.' + ext + ') — make sure this really is an audio file.'
+      : 'This link has no file extension — make sure it is the song file, not a folder.';
+  }
+
+  return { ok: true, url: finalUrl, reason: '', warning };
+}
+
+/** Back-compat helper: returns the direct link, or the cleaned input when it cannot be converted. */
+function convertToRawUrl(url) {
+  const result = convertGithubLink(url);
+  return result.ok ? result.url : cleanLinkInput(url);
 }
 
 function isValidAudioUrl(url) {
-  const converted = convertToRawUrl(url);
-  if (converted.includes('raw.githubusercontent.com')) return true;
-  return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|raw)\//i.test(String(url || ''));
+  return convertGithubLink(url).ok;
+}
+
+// ============================================================
+// 🕒 DURATION AUTO-DETECT — reads the length straight from the audio file
+// ============================================================
+
+/** Resolves with whole seconds, or null if it can't be read within 8s. */
+function probeAudioDuration(url) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const audio = new Audio();
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      audio.removeAttribute('src');
+      try { audio.load(); } catch (e) { /* noop */ }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 8000);
+    audio.preload = 'metadata';
+    audio.addEventListener('loadedmetadata', () => {
+      clearTimeout(timer);
+      const seconds = Number.isFinite(audio.duration) ? Math.round(audio.duration) : null;
+      finish(seconds && seconds > 0 ? seconds : null);
+    });
+    audio.addEventListener('error', () => {
+      clearTimeout(timer);
+      finish(null);
+    });
+    try {
+      audio.src = url;
+    } catch (e) {
+      clearTimeout(timer);
+      finish(null);
+    }
+  });
+}
+
+function formatSecs(totalSeconds) {
+  const s = Math.max(0, Math.round(totalSeconds || 0));
+  const m = Math.floor(s / 60);
+  const r = String(s % 60).padStart(2, '0');
+  return `${m}:${r}`;
 }
 
 // ============================================================
@@ -119,24 +267,19 @@ async function addSong() {
 
   const title = titleEl.value.trim();
   const artist = artistEl.value.trim();
-  let audioUrl = urlEl.value.trim();
-  const totalSeconds = parseInt(durationInput ? durationInput.value : '0') || 0;
+  const rawInput = urlEl.value.trim();
 
-  if (!title || !artist || !audioUrl) {
+  if (!title || !artist || !rawInput) {
     showMessage(messageBox, '⚠️ Please fill in Title, Artist, and Audio URL!', 'error');
     return;
   }
 
-  audioUrl = convertToRawUrl(audioUrl);
-
-  if (!isValidAudioUrl(audioUrl)) {
-    showMessage(
-      messageBox,
-      '⚠️ That link is not a GitHub file link. Paste a link from your musika-audio-files repo (blob, raw, or raw.githubusercontent.com all work).',
-      'error'
-    );
+  const converted = convertGithubLink(rawInput);
+  if (!converted.ok) {
+    showMessage(messageBox, '⚠️ ' + converted.reason, 'error');
     return;
   }
+  const audioUrl = converted.url;
 
   if (!db) {
     showMessage(messageBox, CONFIG_READY
@@ -150,9 +293,20 @@ async function addSong() {
     submitBtn.textContent = '⏳ Saving...';
     if (messageBox) messageBox.style.display = 'none';
 
+    let totalSeconds = parseInt(durationInput ? durationInput.value : '0', 10) || 0;
+    if (!totalSeconds) {
+      submitBtn.textContent = '🎧 Detecting song length…';
+      const detected = await probeAudioDuration(audioUrl);
+      if (detected) totalSeconds = detected;
+      submitBtn.textContent = '⏳ Saving...';
+    }
+
     await saveSongToLibrary({ title, artist, duration: totalSeconds, audioUrl });
 
-    showMessage(messageBox, `✅ "${title}" by ${artist} added to library!`, 'success');
+    const lengthNote = totalSeconds ? ` (${formatSecs(totalSeconds)})` : '';
+    let msg = `✅ "${title}" by ${artist} added to library!${lengthNote}`;
+    if (converted.warning) msg += ' ⚠️ ' + converted.warning;
+    showMessage(messageBox, msg, 'success');
     resetSongForm();
   } catch (error) {
     console.error('❌ Error saving song:', error);
@@ -183,32 +337,65 @@ function resetSongForm() {
     if (el) el.value = '';
   });
   const preview = document.getElementById('convertedPreview');
-  if (preview) { preview.textContent = ''; preview.style.display = 'none'; }
+  if (preview) { preview.textContent = ''; preview.style.display = 'none'; preview.className = ''; }
   setTimeout(() => {
     const msg = document.getElementById('songMsg');
     if (msg) msg.style.display = 'none';
-  }, 4000);
+  }, 5000);
 }
 
 function bindUrlPreview() {
   const input = document.getElementById('audioUrl');
   const preview = document.getElementById('convertedPreview');
+  const durationInput = document.getElementById('duration');
   if (!input || !preview) return;
+
+  let debounceTimer = null;
+  let probeToken = 0;
+
   input.addEventListener('input', () => {
-    const converted = convertToRawUrl(input.value);
-    if (input.value.trim() && isValidAudioUrl(converted)) {
-      preview.textContent = '🔗 Will save as: ' + converted;
-      preview.style.display = 'block';
-    } else {
+    clearTimeout(debounceTimer);
+    const value = input.value;
+    if (!value.trim()) {
       preview.textContent = '';
       preview.style.display = 'none';
+      preview.className = '';
+      return;
     }
+    // Wait for a short pause so partial pastes/typing don't flash errors.
+    debounceTimer = setTimeout(() => {
+      const result = convertGithubLink(value);
+      const myToken = ++probeToken;
+
+      if (!result.ok) {
+        preview.textContent = '⚠️ ' + result.reason;
+        preview.className = 'preview-err';
+        preview.style.display = 'block';
+        return;
+      }
+
+      preview.textContent = '🔗 Will save as: ' + result.url + (result.warning ? ' — ⚠️ ' + result.warning : '');
+      preview.className = result.warning ? 'preview-warn' : 'preview-ok';
+      preview.style.display = 'block';
+
+      if (durationInput && !durationInput.value.trim()) {
+        probeAudioDuration(result.url).then((seconds) => {
+          if (myToken !== probeToken || !seconds) return; // input changed meanwhile, or couldn't read it
+          if (durationInput.value.trim()) return; // user typed one while we were probing
+          durationInput.value = seconds;
+          durationInput.placeholder = `Auto-detected: ${formatSecs(seconds)}`;
+          preview.textContent += ` — detected length ${formatSecs(seconds)}`;
+        });
+      }
+    }, 400);
   });
 }
 
 // ============================================================
 // 2. SUGGESTIONS
 //    Primary source: Firestore `suggestions` collection (live listener).
+//    Written by: the public suggest.html form AND the Musika app's own
+//    "Suggest this song" sheet (same collection, same field names).
 //    Offline fallback: localStorage 'songSuggestions' + 'musika_pending'
 //    (shared when the form and admin panel are open in the same browser).
 // ============================================================
@@ -287,7 +474,7 @@ function startSuggestionListener() {
   try {
     suggestionUnsub = db.collection(SUGGESTIONS_COLLECTION).onSnapshot(
       (snap) => {
-        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...normalizeRemoteDoc(d.data()) }));
         mergeRemoteDocs(latestRemoteDocs);
         const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
         setSyncStatus(`🟢 Live — synced at ${time}`, 'online');
@@ -302,6 +489,18 @@ function startSuggestionListener() {
     console.warn('Could not start suggestions listener:', error);
     setSyncStatus('⚠️ Firestore unavailable — showing suggestions saved in this browser.', 'offline');
   }
+}
+
+/** Firestore Timestamp -> ISO string, so the rest of the panel can treat every date the same way. */
+function normalizeRemoteDoc(data) {
+  const copy = { ...data };
+  if (copy.suggestedAt && typeof copy.suggestedAt.toDate === 'function') {
+    copy.suggestedAt = copy.suggestedAt.toDate().toISOString();
+  }
+  if (copy.publishedAt && typeof copy.publishedAt.toDate === 'function') {
+    copy.publishedAt = copy.publishedAt.toDate().toISOString();
+  }
+  return copy;
 }
 
 function stopSuggestionListener() {
@@ -378,7 +577,7 @@ function refreshSuggestions() {
   if (db) {
     db.collection(SUGGESTIONS_COLLECTION).get()
       .then((snap) => {
-        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        latestRemoteDocs = snap.docs.map((d) => ({ id: d.id, ...normalizeRemoteDoc(d.data()) }));
         mergeRemoteDocs(latestRemoteDocs);
         const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
         setSyncStatus(`🟢 Live — synced at ${time}`, 'online');
@@ -400,7 +599,7 @@ function renderSuggestions(suggestions) {
 
   if (!suggestions || !suggestions.length) {
     list.innerHTML =
-      '<div class="empty-state">📭 No suggestions yet. When users suggest songs from your app, they\'ll appear here!</div>';
+      '<div class="empty-state">📭 No suggestions yet. When someone suggests a song — from the app or the web form — it\'ll appear here!</div>';
     return;
   }
 
@@ -429,7 +628,8 @@ function renderSuggestions(suggestions) {
           <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
           <button class="btn-small btn-warning" onclick="rejectSong(${index})">✖ Reject</button>
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
-        </div>`;
+        </div>
+        <div class="helper" id="publish-hint-${index}"></div>`;
       }
 
       return `<div class="suggestion-item">
@@ -458,19 +658,20 @@ async function publishSong(index) {
   if (!suggestion) return;
 
   const audioUrlInput = document.getElementById(`audio-${index}`);
-  let audioUrl = (audioUrlInput ? audioUrlInput.value : '').trim();
+  const hint = document.getElementById(`publish-hint-${index}`);
+  const rawInput = (audioUrlInput ? audioUrlInput.value : '').trim();
 
-  if (!audioUrl) {
+  if (!rawInput) {
     alert('⚠️ Paste a GitHub file link first (any GitHub link works — it auto-converts).');
     return;
   }
 
-  audioUrl = convertToRawUrl(audioUrl);
-
-  if (!isValidAudioUrl(audioUrl)) {
-    alert('⚠️ Please paste a valid GitHub file link (blob/raw/raw.githubusercontent all work).');
+  const converted = convertGithubLink(rawInput);
+  if (!converted.ok) {
+    alert('⚠️ ' + converted.reason);
     return;
   }
+  const audioUrl = converted.url;
 
   try {
     if (db) {
@@ -485,8 +686,17 @@ async function publishSong(index) {
     console.warn('Duplicate check skipped:', e);
   }
 
+  let publishBtn = null;
+  if (audioUrlInput) {
+    publishBtn = audioUrlInput.parentElement.querySelector('.btn-success');
+  }
+
   try {
-    await saveSongToLibrary({ title: suggestion.title, artist: suggestion.artist, duration: 0, audioUrl });
+    if (hint) hint.textContent = '🎧 Detecting song length…';
+    if (publishBtn) publishBtn.disabled = true;
+    const duration = (await probeAudioDuration(audioUrl)) || 0;
+
+    await saveSongToLibrary({ title: suggestion.title, artist: suggestion.artist, duration, audioUrl });
 
     suggestions[index].status = 'done';
     suggestions[index].audioUrl = audioUrl;
@@ -495,14 +705,19 @@ async function publishSong(index) {
     await patchRemoteSuggestion(suggestions[index], {
       status: 'done',
       audioUrl,
-      publishedAt: suggestions[index].publishedAt,
+      publishedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
 
-    alert(`✅ "${suggestion.title}" by ${suggestion.artist} added to your library!`);
+    const lengthNote = duration ? ` (${formatSecs(duration)})` : '';
+    let msg = `✅ "${suggestion.title}" by ${suggestion.artist} added to your library!${lengthNote}`;
+    if (converted.warning) msg += '\n⚠️ ' + converted.warning;
+    alert(msg);
     loadSuggestions();
   } catch (error) {
     console.error('Publish error:', error);
     alert('❌ Error: ' + error.message);
+    if (hint) hint.textContent = '';
+    if (publishBtn) publishBtn.disabled = false;
   }
 }
 
@@ -571,7 +786,7 @@ async function importSuggestions(event) {
                 artist: doc.artist,
                 suggestedBy: doc.suggestedBy || 'Anonymous',
                 status: 'pending',
-                suggestedAt: doc.suggestedAt || new Date().toISOString(),
+                suggestedAt: firebase.firestore.FieldValue.serverTimestamp(),
               });
             } catch (e) {
               console.warn('Imported item could not be pushed to Firestore:', e);
@@ -668,3 +883,8 @@ document.addEventListener('DOMContentLoaded', () => {
     startAutoRefresh();
   }
 });
+
+// Exposed for the Node test harness only (no effect in the browser).
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { convertGithubLink, convertToRawUrl, isValidAudioUrl, cleanLinkInput };
+}

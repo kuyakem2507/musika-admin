@@ -2,17 +2,25 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // One Firebase project, two apps that both use these rules:
+    //   - Musika (this Flutter app): reads "songs", reads/writes "suggestions".
+    //   - musika-admin (web panel + public suggest form): writes "songs",
+    //     reads/writes "suggestions".
+    // Keep this file identical in both projects' repos.
+
     // Admin = signed in AND has a document in the "admins" collection
     // whose ID is their user ID (you create it once in the console).
+    // Used by Musika's own Settings → Suggestion review sign-in. The web
+    // admin panel has no login yet, so it does not rely on this.
     function isAdmin() {
       return request.auth != null
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Music library. The Musika app only reads it.
-    // The Music Organizer app writes it. It has no login yet, so writes are
-    // open for now. TODO: change to "allow write: if isAdmin();" after you
-    // add an admin login to the Organizer.
+    // Music library. Musika only reads it. The web admin panel writes it
+    // (Add Song tab, and Publish on an approved suggestion). The panel has
+    // no login yet, so writes are open for now. TODO: once the admin panel
+    // has a login, change this to "allow write: if isAdmin();".
     match /songs/{songId} {
       allow read: if true;
       allow create, update, delete: if true;
@@ -24,11 +32,13 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Community suggestions collected by the public web form
-    // (suggest-site/suggest.html) and reviewed in the web admin panel.
-    // Anyone can create a pending suggestion; the admin panel updates
-    // status / audio link and deletes. TODO: lock update, delete to
-    // isAdmin() once the admin panel has a login.
+    // Song suggestions. Written by: Musika's in-app "Suggest this song"
+    // sheet, and the public suggest-site/suggest.html form. Read by: the
+    // web admin panel's Suggestions tab, and Musika's Settings → Suggestion
+    // review screen. Both publish tools (web panel, and in time Musika's
+    // own review screen) update status / audioUrl / publishedAt.
+    // TODO: once the web admin panel has a login, lock update/delete to
+    // isAdmin() — they are open for now because that panel has none.
     match /suggestions/{suggestionId} {
       allow read: if true;
 
@@ -46,36 +56,6 @@ service cloud.firestore {
         && request.resource.data.status == 'pending';
 
       allow update, delete: if true;
-    }
-
-    // Legacy user suggestions (kept for old documents only).
-    // The Flutter app no longer writes here: suggestions are collected by the
-    // public web form and published to "songs" from the web admin panel.
-    match /song_suggestions/{key} {
-      // Readable by the old admin review screen; writes are kept for safety.
-      allow get: if true;
-      allow list: if isAdmin();
-
-      allow create: if request.resource.data.keys().hasOnly(
-            ['key', 'songTitle', 'artistName', 'suggestedBy', 'suggestedAt', 'status'])
-        && request.resource.data.key == key
-        && request.resource.data.status == 'pending'
-        && request.resource.data.suggestedAt == request.time
-        && request.resource.data.songTitle is string
-        && request.resource.data.songTitle.size() > 0
-        && request.resource.data.songTitle.size() <= 100
-        && request.resource.data.artistName is string
-        && request.resource.data.artistName.size() > 0
-        && request.resource.data.artistName.size() <= 100
-        && (request.resource.data.suggestedBy == null
-            || (request.resource.data.suggestedBy is string
-                && request.resource.data.suggestedBy.size() <= 100));
-
-      // Admin can only change the status.
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status in ['pending', 'added', 'rejected'];
-      allow delete: if isAdmin();
     }
   }
 }

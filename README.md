@@ -129,9 +129,12 @@ in the Console. The existing rules already allow `update` and `delete` on
   build) is no longer used by either app or covered by the rules below —
   any old documents there are just inert and can be deleted from the
   Firebase Console whenever convenient.
-- Current rules keep `songs` and `suggestions` writes open because there is no
-  admin login yet. Before publishing publicly, lock writes to `isAdmin()`
-  (see the `TODO` comments in `firestore.rules`).
+- Phase 10 rules: `songs` create/update must now be well-formed (non-empty
+  title/artist/audioUrl, known fields, size limits), so malformed documents are
+  rejected; reads stay open for all users. The panel can still create, edit,
+  and delete because it has no login yet. Before a public release, enable
+  Authentication and switch to the email-only lock (see the commented snippet
+  in `firestore.rules` and the Flutter project's `release/firestore.rules.email-lock.txt`).
 - `firestore.rules` in this folder must stay identical to the copy in the
   Musika Flutter project's `firestore.rules` — one Firebase project, one
   set of rules.
@@ -148,5 +151,5 @@ in the Console. The existing rules already allow `update` and `delete` on
 | Duration stays 0 / wasn't detected | Some browsers (or some audio formats) can't read the file's length without downloading it first; this can happen over a slow connection or with an unusual codec. Type the length in seconds by hand in "Add Song", or leave it — the app still plays the song fine with `duration: 0`. |
 | New song doesn't appear in app search | Reopen Discover; check the document landed in `songs` in the Firebase Console. |
 | Wrong title / artist / audio URL on an existing song | Open **🎵 Song Lists**, search it by title or artist, press **✏️ Edit**, fix the fields, then **Save changes**. Press **🗑️ Delete** only for entries that should not exist at all. |
-| Song Lists shows "permission denied" on Edit or Delete | Publish `firestore.rules` in Firebase Console → Firestore Database → Rules; the `songs` block already allows `update` and `delete`. |
+| Song Lists shows "permission denied" on Save or Delete | First publish `firestore.rules` in Firebase Console → Firestore Database → Rules. Phase 10 validation also rejects a Save that leaves title, artist, or audio URL empty, or uses an unknown field — fill all required fields and retry. Delete remains allowed for the admin panel. |
 | Browser keeps showing old behavior after an update | Bump the `?v=` numbers on the script tags, commit, wait ~1 minute, then `Ctrl + F5`. |

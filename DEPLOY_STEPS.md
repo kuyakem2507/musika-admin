@@ -60,9 +60,14 @@ that loads the changed file, commit, wait ~1 minute, then `Ctrl + F5`.
    Press **✏️ Edit**, change a title typo, **Save changes** → the list refreshes
    automatically. Press **🗑️ Delete** on a test entry to confirm removal.
 
-## Security note (before public launch)
+## Security note (Phase 10 + before public launch)
 
-`firestore.rules` currently keeps `songs` and `suggestions` writes open
-because this panel has no login. Before launch, lock `update`/`delete`
-(and `songs` writes) behind an admin check — see the `TODO` comments in
-`firestore.rules`.
+Phase 10: `songs` create/update are shape-validated (title, artist, audio URL
+required; known fields only; size limits), so broken documents cannot be
+saved; everyone can still read/play. The panel can still create/edit/delete
+because it has no login yet.
+
+Before a public launch: enable Firebase Authentication, sign this panel in
+with `kemrickabecia25@gmail.com`, and switch to the email-only rules in the
+Flutter project's `release/firestore.rules.email-lock.txt` (also summarized in
+the `TODO` comments of `firestore.rules`).

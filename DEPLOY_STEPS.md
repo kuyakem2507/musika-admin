@@ -1,17 +1,24 @@
-# Deploy checklist — rebuilt old admin (v8)
+# Deploy checklist — admin panel (v9 — Google sign-in)
 
-The old, no-login admin panel: **Add Song**, **Suggestions**, and
-**Song Lists** tabs; live Firestore suggestions; export/import backup;
-library search / edit / delete; and the public suggest form.
+The admin panel: **Add Song**, **Suggestions**, and **Song Lists** tabs; live
+Firestore suggestions; export/import backup; library search / edit / delete;
+and the public suggest form. Writes are gated behind Google sign-in; only
+emails in `config.js` → `ADMIN_EMAIL_LIST` can write.
 
 ## 1. Firebase Console, one time
 
 1. **Project settings → General → Your apps → Web app → SDK configuration →
-   Config**: copy `apiKey` into `config.js` (replace
-   `REPLACE_WITH_WEB_API_KEY_FROM_FIREBASE_CONSOLE`).
-2. **Firestore Database → Rules**: paste `firestore.rules` from this folder
-   → **Publish**.
-3. (Optional) Authentication stays unused on this panel; no admin UID needed.
+   Config**: copy `apiKey` into `config.js`.
+2. **Authentication → Sign-in method → Google → Enable**; set support email
+   to `kemrickabecia25@gmail.com`. (Email/Password optional; currently off.)
+   **Authentication → Settings → Authorized domains**: add the GitHub Pages
+   domain (e.g. `kuyakem2507.github.io`) so the popup sign-in works.
+3. **Firestore Database → Rules**: paste `firestore.rules` from this folder
+   → **Publish**. Reads are public; songs/suggestion writes require a signed-in
+   admin email; suggestion submission (`create`, pending) stays public.
+4. `config.js` → `ADMIN_EMAIL_LIST` must contain
+   `kemrickabecia25@gmail.com`; add helper emails there and keep the same
+   list in the `isAdminEmail()` rule function.
 
 ## 2. GitHub Pages repo (`musika-admin`)
 
@@ -38,36 +45,38 @@ Wait ~1–2 minutes.
 
 ## 3. Hard refresh after every push
 
-`index.html` loads `config.js?v=8` and `app.js?v=8`; `suggest.html` loads
+`index.html` loads `config.js?v=9` and `app.js?v=9`; `suggest.html` loads
 `suggest.js?v=7`. On future file changes, bump the `?v=` number in the HTML
 that loads the changed file, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 4. Flutter app link
 
-- Old Flutter app: set `suggestionFormUrl` to the form URL above.
-- Phase-6 Flutter app: set `suggestionPageUrl` in
-  `lib/core/constants/app_constants.dart` to the form URL above.
+- Phase-6/Phase-10 Flutter app: keep the suggestion form URL in
+  `lib/core/constants/app_constants.dart` (`suggestionFormUrl`).
 
 ## 5. End-to-end test
 
-1. Open the form → submit title + artist.
-2. Open the admin panel → **Suggestions** tab → card appears within seconds
-   (status line shows 🟢 Live).
-3. Paste a GitHub audio link on the card → **📤 Publish** → document lands in
-   the Firestore `songs` collection and becomes searchable.
-4. Open the **🎵 Song Lists** tab → the published song appears with a count
-   badge; type part of its title or artist in the search box → it filters.
-   Press **✏️ Edit**, change a title typo, **Save changes** → the list refreshes
-   automatically. Press **🗑️ Delete** on a test entry to confirm removal.
+1. Open the admin panel → click **🔑 Sign in with Google** → use
+   `kemrickabecia25@gmail.com`. The bar should read **✅ Signed in as admin**.
+2. Open the public form → submit title + artist; the card appears in the
+   admin **Suggestions** tab within seconds (🟢 Live).
+3. Paste a GitHub audio link on the pending card → **📤 Publish** → document
+   lands in `songs` and becomes searchable.
+4. **🎵 Song Lists** tab: search filters; **✏️ Edit** → Save; **🗑️ Delete**
+   on a test entry.
+5. Sign out (or open in a guest/incognito window): the library and
+   suggestions still display, but Add/Publish/Edit/Delete controls are hidden
+   and the Add Song button is disabled.
+6. Open the Flutter app: songs still play; "Suggest this song" still submits
+   a pending suggestion.
 
-## Security note (Phase 10 + before public launch)
+## Security summary (Phase 10.1)
 
-Phase 10: `songs` create/update are shape-validated (title, artist, audio URL
-required; known fields only; size limits), so broken documents cannot be
-saved; everyone can still read/play. The panel can still create/edit/delete
-because it has no login yet.
-
-Before a public launch: enable Firebase Authentication, sign this panel in
-with `kemrickabecia25@gmail.com`, and switch to the email-only rules in the
-Flutter project's `release/firestore.rules.email-lock.txt` (also summarized in
-the `TODO` comments of `firestore.rules`).
+- Everyone can **read** the library and submit pending suggestions.
+- Only signed-in admin emails (or an `admins/{uid}` document for the Flutter
+  review screen) can create/update/delete songs and update/delete suggestions.
+- Song documents are shape-validated before create/update (required
+  title/artist/audioUrl, known fields, size limits).
+- Keep `firestore.rules` identical between this folder and the Flutter
+  project's `firestore.rules`; never publish a broad `allow write: if true`
+  rule on a public project.

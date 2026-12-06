@@ -24,6 +24,17 @@ const SUGGESTION_SYNC = {
 };
 
 // ------------------------------------------------------------
+// ADMIN EMAILS — web panel sign-in allowlist
+// Only Google accounts listed here can add / edit / delete songs and
+// review suggestions. Add a helper's email to this array (same format,
+// separated by commas) when they should help manage the library.
+// Never list public users here.
+// ------------------------------------------------------------
+const ADMIN_EMAIL_LIST = [
+  'kemrickabecia25@gmail.com'
+];
+
+// ------------------------------------------------------------
 // Firebase WEB app config (used by BOTH pages):
 //   * index.html                admin panel: reads suggestions, writes songs
 //   * suggest-site/suggest.html public form: creates suggestions

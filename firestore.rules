@@ -3,33 +3,30 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // One Firebase project, two apps that both use these rules:
-    //   - Musika (this Flutter app): reads "songs", reads/writes "suggestions".
-    //   - musika-admin (web panel + public suggest form): writes "songs",
-    //     reads/writes "suggestions".
+    //   - Musika (Flutter app): reads "songs", creates "suggestions".
+    //   - musika-admin (web panel): reads/writes "songs", reviews
+    //     "suggestions" after Google sign-in.
     // Keep this file identical in both projects' repos.
 
-    // Admin = signed in AND has a document in the "admins" collection
-    // whose ID is their user ID (you create it once in the console).
-    // Used by Musika's own Settings → Suggestion review sign-in. The web
-    // admin panel has no login yet, so it does not rely on this.
-    function isAdmin() {
+    // Admin via the Flutter app's admins collection (document ID = uid).
+    function hasAdminDoc() {
       return request.auth != null
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Phase 10 — music library write validation.
-    // Musika only READS songs; the web admin panel writes them. Because that
-    // panel still has no login, anonymous writes are kept working, but every
-    // create/update must now be a well-formed song document. Empty titles,
-    // wrong field types, or oversized URLs are rejected by Firebase instead
-    // of saving a broken document.
-    //
-    // FUTURE LOCK (after Authentication + a login on the web panel): replace
-    // the create/update allow lines below with this email check:
-    //
-    //   allow create, update, delete: if request.auth != null
-    //     && request.auth.token.email == "kemrickabecia25@gmail.com";
-    //
+    // Admin via the web panel's Google sign-in allowlist (config.js
+    // ADMIN_EMAIL_LIST). Add a helper's email with a separate || line.
+    function isAdminEmail() {
+      return request.auth != null && (
+        request.auth.token.email == "kemrickabecia25@gmail.com"
+      );
+    }
+
+    function isAdmin() {
+      return hasAdminDoc() || isAdminEmail();
+    }
+
+    // Song create/update validation (well-formed documents only).
     function isValidSong() {
       return request.resource.data.keys().hasOnly(
             ['id', 'title', 'artist', 'album', 'duration', 'coverUrl',
@@ -55,12 +52,12 @@ service cloud.firestore {
     }
 
     match /songs/{songId} {
+      // Everyone can listen (public app reads the library).
       allow read: if true;
-      allow create: if isValidSong();
-      allow update: if isValidSong();
-      // Deletion stays open for the admin Song Lists tab until the panel has
-      // a login; switch to the email-lock snippet above at that time.
-      allow delete: if true;
+      // Only signed-in admins can add / edit / delete songs.
+      allow create: if isAdmin() && isValidSong();
+      allow update: if isAdmin() && isValidSong();
+      allow delete: if isAdmin();
     }
 
     // Each person can only check whether THEIR OWN admin document exists.
@@ -69,14 +66,8 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Song suggestions. Written by: Musika's in-app "Suggest this song"
-    // sheet, and the public suggest-site/suggest.html form. Read by: the
-    // web admin panel's Suggestions tab, and Musika's Settings → Suggestion
-    // review screen. Create is shape-validated; review actions stay open
-    // because the web panel has no login yet.
-    // TODO (Phase 10 follow-up): after the panel has Authentication, lock
-    // update/delete to isAdmin() or the admin email below:
-    //   request.auth.token.email == "kemrickabecia25@gmail.com"
+    // Song suggestions. Anyone (including app users) can submit a pending
+    // suggestion; only admins can change or remove one.
     match /suggestions/{suggestionId} {
       allow read: if true;
 
@@ -94,7 +85,7 @@ service cloud.firestore {
                 && request.resource.data.suggestedBy.size() <= 100))
         && request.resource.data.status == 'pending';
 
-      allow update, delete: if true;
+      allow update, delete: if isAdmin();
     }
   }
 }

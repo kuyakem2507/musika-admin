@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Musika — Admin Panel</title>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
   <style>
@@ -342,6 +343,19 @@
     .sync-status.online { color: #34d399; }
     .sync-status.offline { color: #fbbf24; }
 
+    /* Admin sign-in bar */
+    .auth-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .auth-meta { font-size: 0.82rem; color: #9ca3af; margin-top: 4px; }
+    .auth-meta.ok { color: #34d399; }
+    .auth-meta.bad { color: #fbbf24; }
+
     /* Song Lists tab */
     .song-search { margin-bottom: 14px; }
 
@@ -416,10 +430,28 @@
 <body>
   <div class="container">
     <header>
-      <img class="logo" src="logo.png?v=8" alt="Musika logo">
+      <img class="logo" src="logo.png?v=9" alt="Musika logo">
       <h1>Musika — Admin Panel</h1>
       <p>Approve song suggestions, then publish them to the library.</p>
     </header>
+
+    <!-- Admin sign-in (Google). Writes are blocked until an admin email signs in. -->
+    <div class="card auth-card" id="authCard">
+      <div style="min-width: 0;">
+        <div style="font-weight: 600;" id="authTitle">🔐 Admin access</div>
+        <div class="auth-meta" id="authMeta">
+          Sign in with your admin Google account to add, edit, or delete songs.
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="btn-small btn-success" id="signInBtn" onclick="signInAdmin()">
+          🔑 Sign in with Google
+        </button>
+        <button class="btn-small btn-ghost" id="signOutBtn" onclick="signOutAdmin()" style="display: none;">
+          Sign out
+        </button>
+      </div>
+    </div>
 
     <!-- Tabs -->
     <div class="tabs">
@@ -537,10 +569,10 @@
     </div>
   </div>
 
-  <!-- ?v=8 forces browsers/GitHub Pages to load the newest files after an update.
+  <!-- ?v=9 forces browsers/GitHub Pages to load the newest files after an update.
        Bump the number whenever you change these scripts. -->
-  <script src="config.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="config.js?v=9"></script>
+  <script src="app.js?v=9"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {

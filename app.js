@@ -55,6 +55,110 @@ try {
 const SUGGESTIONS_COLLECTION =
   (typeof SUGGESTION_SYNC !== 'undefined' && SUGGESTION_SYNC.collection) || 'suggestions';
 
+// ------------------------------------------------------------
+// 🔐 Google Authentication (v9)
+// Only emails in ADMIN_EMAIL_LIST (config.js) can add / edit /
+// delete songs or review suggestions. Reads stay public; every
+// write action below calls requireAdmin() first.
+// ------------------------------------------------------------
+let auth = null;
+let currentUser = null;
+
+const ADMIN_EMAILS = (typeof ADMIN_EMAIL_LIST !== 'undefined' && Array.isArray(ADMIN_EMAIL_LIST))
+  ? ADMIN_EMAIL_LIST.map((e) => String(e || '').trim().toLowerCase())
+  : ['kemrickabecia25@gmail.com'];
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function currentIsAdmin() {
+  return !!currentUser && ADMIN_EMAILS.includes(normalizeEmail(currentUser.email));
+}
+
+function requireAdmin() {
+  if (currentIsAdmin()) return true;
+  alert('🔒 Sign in with your admin Google account first (button at the top of the page).');
+  const btn = document.getElementById('signInBtn');
+  if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return false;
+}
+
+function signInAdmin() {
+  if (!auth) {
+    alert('⚠️ Firebase Auth did not load — check your internet connection and refresh the page.');
+    return;
+  }
+  const provider = new firebase.auth.GoogleAuthProvider();
+  auth.signInWithPopup(provider).catch((error) => {
+    if (error && error.code === 'auth/popup-closed-by-user') return;
+    console.warn('Sign-in failed:', error);
+    alert('❌ Sign-in failed: ' + (error && error.message ? error.message : error));
+  });
+}
+
+function signOutAdmin() {
+  if (!auth) return;
+  auth.signOut().catch((error) => console.warn('Sign-out failed:', error));
+}
+
+function handleAuthState(user) {
+  currentUser = user || null;
+  const admin = currentIsAdmin();
+
+  const titleEl = document.getElementById('authTitle');
+  const metaEl = document.getElementById('authMeta');
+  const signInBtn = document.getElementById('signInBtn');
+  const signOutBtn = document.getElementById('signOutBtn');
+  const submitBtn = document.getElementById('submitBtn');
+
+  if (titleEl) {
+    titleEl.textContent = admin
+      ? '✅ Signed in as admin'
+      : user
+        ? '⛔ Not an admin account'
+        : '🔐 Admin access';
+  }
+  if (metaEl) {
+    metaEl.className = 'auth-meta' + (admin ? ' ok' : user ? ' bad' : '');
+    metaEl.textContent = admin
+      ? 'Signed in as ' + user.email + ' — you can add, edit, and delete songs.'
+      : user
+        ? user.email + ' is not on the admin list. Ask the owner to add it to ADMIN_EMAIL_LIST in config.js.'
+        : 'Sign in with your admin Google account to add, edit, or delete songs. Visitors can still browse.';
+  }
+  if (signInBtn) signInBtn.style.display = admin || user ? 'none' : '';
+  if (signOutBtn) signOutBtn.style.display = user ? '' : 'none';
+
+  // Add Song tab: disable the submit button for non-admins.
+  if (submitBtn) {
+    submitBtn.disabled = !admin;
+    submitBtn.textContent = admin
+      ? '➕ Add Song to Library'
+      : '🔒 Sign in as admin to add songs';
+  }
+
+  // Refresh read-only lists so action buttons show/hide with the role.
+  renderSongs();
+  renderSuggestions(getSuggestions());
+
+  if (admin && db) {
+    loadSongs();
+    loadSuggestions();
+  }
+}
+
+try {
+  if (typeof firebase !== 'undefined' && firebase.auth && CONFIG_READY) {
+    auth = firebase.auth();
+    auth.onAuthStateChanged(handleAuthState);
+  } else if (typeof firebase !== 'undefined' && !firebase.auth) {
+    console.warn('⚠️ Firebase Auth SDK did not load (auth-compat script missing or blocked).');
+  }
+} catch (error) {
+  console.warn('⚠️ Auth init skipped:', error);
+}
+
 // ============================================================
 // 🔗 SMART LINK CONVERTER — accepts every GitHub link style
 // ============================================================
@@ -294,6 +398,8 @@ async function addSong() {
       : '❌ Setup needed: paste the Web apiKey from Firebase Console → Project settings → General → Your apps (Web) into config.js.', 'error');
     return;
   }
+
+  if (!requireAdmin()) return;
 
   try {
     submitBtn.disabled = true;
@@ -547,6 +653,7 @@ function mergeRemoteDocs(remoteDocs) {
 
 async function patchRemoteSuggestion(suggestion, patch) {
   if (!db || !suggestion || !suggestion.id) return;
+  if (!currentIsAdmin()) return;
   try {
     await db.collection(SUGGESTIONS_COLLECTION).doc(suggestion.id).update(patch);
   } catch (error) {
@@ -556,6 +663,7 @@ async function patchRemoteSuggestion(suggestion, patch) {
 
 async function deleteRemoteSuggestion(suggestion) {
   if (!db || !suggestion || !suggestion.id) return;
+  if (!currentIsAdmin()) return;
   try {
     await db.collection(SUGGESTIONS_COLLECTION).doc(suggestion.id).delete();
   } catch (error) {
@@ -610,6 +718,7 @@ function renderSuggestions(suggestions) {
     return;
   }
 
+  const admin = currentIsAdmin();
   list.innerHTML = suggestions
     .map((s, index) => {
       const badge =
@@ -625,11 +734,13 @@ function renderSuggestions(suggestions) {
           ? `<div class="suggestion-meta">✅ Added: <a href="${escapeHtml(s.audioUrl)}" target="_blank" rel="noopener" style="color:#667eea">${escapeHtml(s.audioUrl)}</a></div>`
           : '<div class="suggestion-meta">✅ Added to library.</div>';
       } else if (s.status === 'rejected') {
-        actions = `<div class="action-row">
+        actions = admin
+          ? `<div class="action-row">
           <button class="btn-small btn-warning" onclick="restoreSuggestion(${index})">↩️ Restore</button>
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️ Delete</button>
-        </div>`;
-      } else {
+        </div>`
+          : '<div class="helper">🔒 Sign in as admin to manage this suggestion.</div>';
+      } else if (admin) {
         actions = `<div class="action-row">
           <input type="text" id="audio-${index}" placeholder="Paste ANY GitHub file link — auto-converts!" value="${escapeHtml(s.audioUrl || '')}">
           <button class="btn-small btn-success" onclick="publishSong(${index})">📤 Publish</button>
@@ -637,6 +748,8 @@ function renderSuggestions(suggestions) {
           <button class="btn-small btn-danger" onclick="deleteSuggestion(${index})">🗑️</button>
         </div>
         <div class="helper" id="publish-hint-${index}"></div>`;
+      } else {
+        actions = '<div class="helper">🔒 Sign in as admin to review this suggestion.</div>';
       }
 
       return `<div class="suggestion-item">
@@ -663,6 +776,7 @@ async function publishSong(index) {
   const suggestions = getSuggestions();
   const suggestion = suggestions[index];
   if (!suggestion) return;
+  if (!requireAdmin()) return;
 
   const audioUrlInput = document.getElementById(`audio-${index}`);
   const hint = document.getElementById(`publish-hint-${index}`);
@@ -729,6 +843,7 @@ async function publishSong(index) {
 }
 
 function rejectSong(index) {
+  if (!requireAdmin()) return;
   if (!confirm('Mark this suggestion as rejected?')) return;
   const suggestions = getSuggestions();
   if (!suggestions[index]) return;
@@ -739,6 +854,7 @@ function rejectSong(index) {
 }
 
 function restoreSuggestion(index) {
+  if (!requireAdmin()) return;
   const suggestions = getSuggestions();
   if (!suggestions[index]) return;
   suggestions[index].status = 'pending';
@@ -748,6 +864,7 @@ function restoreSuggestion(index) {
 }
 
 function deleteSuggestion(index) {
+  if (!requireAdmin()) return;
   if (!confirm('Delete this suggestion permanently?')) return;
   const suggestions = getSuggestions();
   if (!suggestions[index]) return;
@@ -957,6 +1074,7 @@ function renderSongs() {
     return;
   }
 
+  const admin = currentIsAdmin();
   list.innerHTML = rows.map((s) => {
     const seconds = Number(s.duration) || 0;
     const dur = seconds > 0 ? formatSecs(seconds) : '--:--';
@@ -964,6 +1082,12 @@ function renderSongs() {
     const link = s.audioUrl
       ? `<a class="song-link" href="${escapeHtml(s.audioUrl)}" target="_blank" rel="noopener">${escapeHtml(s.audioUrl)}</a>`
       : '<div class="song-meta">No audio link yet.</div>';
+    const actions = admin
+      ? `<div class="action-row" style="margin-top:0;">
+          <button class="btn-small btn-warning" onclick="openSongEdit('${safeId}')">✏️ Edit</button>
+          <button class="btn-small btn-danger" onclick="deleteSong('${safeId}')">🗑️ Delete</button>
+        </div>`
+      : '';
     return `<div class="song-row">
       <div class="song-row-top">
         <div style="min-width:0; flex:1;">
@@ -971,10 +1095,7 @@ function renderSongs() {
           <div class="song-meta">by ${escapeHtml(s.artist || 'Unknown')} · ${dur}</div>
           ${link}
         </div>
-        <div class="action-row" style="margin-top:0;">
-          <button class="btn-small btn-warning" onclick="openSongEdit('${safeId}')">✏️ Edit</button>
-          <button class="btn-small btn-danger" onclick="deleteSong('${safeId}')">🗑️ Delete</button>
-        </div>
+        ${actions}
       </div>
     </div>`;
   }).join('');
@@ -983,6 +1104,7 @@ function renderSongs() {
 // ---------- Edit a song ----------
 
 function openSongEdit(id) {
+  if (!requireAdmin()) return;
   const s = latestSongs.find((x) => String(x.id) === String(id));
   if (!s) return;
   editingSongId = id;
@@ -1004,6 +1126,7 @@ function closeSongEdit() {
 
 async function saveSongEdit() {
   if (!editingSongId) return;
+  if (!requireAdmin()) return;
   const title = document.getElementById('editTitle').value.trim();
   const artist = document.getElementById('editArtist').value.trim();
   const rawUrl = document.getElementById('editAudioUrl').value.trim();
@@ -1049,6 +1172,7 @@ async function saveSongEdit() {
 // ---------- Delete a song ----------
 
 async function deleteSong(id) {
+  if (!requireAdmin()) return;
   const s = latestSongs.find((x) => String(x.id) === String(id));
   const label = s
     ? `"${s.title || 'Untitled'}" by ${s.artist || 'Unknown'}`

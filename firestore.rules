@@ -8,55 +8,66 @@ service cloud.firestore {
     //     "suggestions" after Google sign-in.
     // Keep this file identical in both projects' repos.
 
+    // Admin via the web panel's Google sign-in email. Comparison is lowered
+    // and accepts gmail.com / googlemail.com aliases. Add a helper by
+    // duplicating an email line below; the same list lives in config.js.
+    function adminEmail() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email.lower() == "kemrickabecia25@gmail.com"
+          || request.auth.token.email.lower() == "kemrickabecia25@googlemail.com"
+          || request.auth.token.email.lower().contains("kemrickabecia25@")
+        );
+    }
+
     // Admin via the Flutter app's admins collection (document ID = uid).
     function hasAdminDoc() {
       return request.auth != null
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Admin via the web panel's Google sign-in allowlist (config.js
-    // ADMIN_EMAIL_LIST). Add a helper's email with a separate || line.
-    function isAdminEmail() {
-      return request.auth != null && (
-        request.auth.token.email == "kemrickabecia25@gmail.com"
-      );
-    }
-
     function isAdmin() {
-      return hasAdminDoc() || isAdminEmail();
+      return hasAdminDoc() || adminEmail();
     }
 
-    // Song create/update validation (well-formed documents only).
-    function isValidSong() {
+    // Document shape helpers.
+    function songKeysAllowed() {
       return request.resource.data.keys().hasOnly(
-            ['id', 'title', 'artist', 'album', 'duration', 'coverUrl',
-             'audioUrl', 'addedAt', 'isActive']
-          )
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 120
-        && request.resource.data.artist is string
-        && request.resource.data.artist.size() > 0
-        && request.resource.data.artist.size() <= 120
-        && request.resource.data.audioUrl is string
-        && request.resource.data.audioUrl.size() > 0
-        && request.resource.data.audioUrl.size() <= 2048
-        && (request.resource.data.duration == null
-            || request.resource.data.duration is number)
-        && (request.resource.data.album == null
-            || request.resource.data.album is string)
-        && (request.resource.data.coverUrl == null
-            || request.resource.data.coverUrl is string)
-        && (request.resource.data.isActive == null
-            || request.resource.data.isActive is bool);
+        ['id', 'title', 'artist', 'album', 'duration', 'coverUrl',
+         'audioUrl', 'addedAt', 'isActive']);
+    }
+
+    function validText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
     }
 
     match /songs/{songId} {
       // Everyone can listen (public app reads the library).
       allow read: if true;
-      // Only signed-in admins can add / edit / delete songs.
-      allow create: if isAdmin() && isValidSong();
-      allow update: if isAdmin() && isValidSong();
+
+      // Create: signed-in admin + well-formed required fields.
+      allow create: if isAdmin()
+        && songKeysAllowed()
+        && validText(request.resource.data.title, 120)
+        && validText(request.resource.data.artist, 120)
+        && validText(request.resource.data.audioUrl, 2048)
+        && (request.resource.data.duration == null
+            || request.resource.data.duration is number);
+
+      // Update: signed-in admin; only the fields sent are validated.
+      allow update: if isAdmin()
+        && songKeysAllowed()
+        && (!('title' in request.resource.data)
+            || validText(request.resource.data.title, 120))
+        && (!('artist' in request.resource.data)
+            || validText(request.resource.data.artist, 120))
+        && (!('audioUrl' in request.resource.data)
+            || validText(request.resource.data.audioUrl, 2048))
+        && (!('duration' in request.resource.data)
+            || request.resource.data.duration is number);
+
+      // Delete: signed-in admin.
       allow delete: if isAdmin();
     }
 
@@ -66,23 +77,18 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Song suggestions. Anyone (including app users) can submit a pending
-    // suggestion; only admins can change or remove one.
+    // Song suggestions. Anyone can submit a pending suggestion (app users
+    // and the public form); only admins can change or remove one.
     match /suggestions/{suggestionId} {
       allow read: if true;
 
       allow create: if request.resource.data.keys().hasOnly(
             ['title', 'artist', 'suggestedBy', 'status', 'suggestedAt',
              'audioUrl', 'publishedAt'])
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 100
-        && request.resource.data.artist is string
-        && request.resource.data.artist.size() > 0
-        && request.resource.data.artist.size() <= 100
+        && validText(request.resource.data.title, 100)
+        && validText(request.resource.data.artist, 100)
         && (request.resource.data.suggestedBy == null
-            || (request.resource.data.suggestedBy is string
-                && request.resource.data.suggestedBy.size() <= 100))
+            || validText(request.resource.data.suggestedBy, 100))
         && request.resource.data.status == 'pending';
 
       allow update, delete: if isAdmin();

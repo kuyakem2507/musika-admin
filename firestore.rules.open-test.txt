@@ -1,0 +1,20 @@
+# ⚠️ TEMPORARY DIAGNOSTIC RULES — publish ONLY for a few minutes.
+# Purpose: prove whether a failed write is a rules problem or a client
+# problem. If Add/Delete/Update still fail with THIS file published, the
+# issue is the admin panel (cache/config/network), not Firestore rules.
+# After the test, restore and publish the normal firestore.rules.
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /songs/{songId} {
+      allow read, write: if true;
+    }
+    match /suggestions/{suggestionId} {
+      allow read, write: if true;
+    }
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+  }
+}

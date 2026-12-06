@@ -84,17 +84,45 @@ function requireAdmin() {
   return false;
 }
 
+/// Human-readable write failure: separates "not signed in / rules not
+/// published" from plain network errors, and shows the exact email seen.
+function authLabel() {
+  const u = auth && auth.currentUser;
+  return u && u.email
+    ? ` (signed in as ${u.email})`
+    : ' (NOT signed in — click 🔑 Sign in with Google)';
+}
+
+function writeErrorMessage(error) {
+  const code = error && (error.code || error.status || error.name);
+  if (code === 'permission-denied' || code === 'PERMISSION_DENIED' || code === 403) {
+    return '🔒 Permission denied' + authLabel() +
+      '. Fix: (1) publish the admin firestore.rules in Firebase Console → Firestore → Rules; ' +
+      '(2) wait ~1 minute; (3) hard-refresh (Ctrl+F5); (4) sign out and sign in again.';
+  }
+  return '❌ Error: ' + (error && error.message ? error.message : error) + authLabel();
+}
+
 function signInAdmin() {
   if (!auth) {
     alert('⚠️ Firebase Auth did not load — check your internet connection and refresh the page.');
     return;
   }
   const provider = new firebase.auth.GoogleAuthProvider();
-  auth.signInWithPopup(provider).catch((error) => {
-    if (error && error.code === 'auth/popup-closed-by-user') return;
-    console.warn('Sign-in failed:', error);
-    alert('❌ Sign-in failed: ' + (error && error.message ? error.message : error));
-  });
+  provider.setCustomParameters({ prompt: 'select_account' });
+  auth.signInWithPopup(provider)
+    .then(async (cred) => {
+      // Refresh the ID token so Firestore requests carry the latest claims.
+      if (cred && cred.user) {
+        try { await cred.user.getIdToken(true); } catch (e) { /* keep going */ }
+      }
+    })
+    .catch((error) => {
+      if (error && error.code === 'auth/popup-closed-by-user') return;
+      console.warn('Sign-in failed:', error);
+      alert('❌ Sign-in failed: ' + (error && error.message ? error.message : error)
+        + '\n\nIf it says "unauthorized domain", add this site under Firebase Console → Authentication → Settings → Authorized domains.');
+    });
 }
 
 function signOutAdmin() {
@@ -423,7 +451,7 @@ async function addSong() {
     resetSongForm();
   } catch (error) {
     console.error('❌ Error saving song:', error);
-    showMessage(messageBox, '❌ Error: ' + error.message, 'error');
+    showMessage(messageBox, writeErrorMessage(error), 'error');
   } finally {
     submitBtn.disabled = false;
     submitBtn.textContent = '➕ Add Song to Library';
@@ -836,7 +864,7 @@ async function publishSong(index) {
     loadSuggestions();
   } catch (error) {
     console.error('Publish error:', error);
-    alert('❌ Error: ' + error.message);
+    alert(writeErrorMessage(error));
     if (hint) hint.textContent = '';
     if (publishBtn) publishBtn.disabled = false;
   }
@@ -1163,7 +1191,7 @@ async function saveSongEdit() {
     refreshSongs();
   } catch (error) {
     console.error('Song update failed:', error);
-    showMessage(msg, '❌ Update failed: ' + error.message, 'error');
+    showMessage(msg, writeErrorMessage(error), 'error');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '💾 Save changes'; }
   }
@@ -1193,7 +1221,7 @@ async function deleteSong(id) {
     alert('🗑️ Deleted from the library.');
   } catch (error) {
     console.error('Song delete failed:', error);
-    alert('❌ Delete failed: ' + error.message);
+    alert(writeErrorMessage(error));
   }
 }
 

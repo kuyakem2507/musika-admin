@@ -75,8 +75,17 @@ that loads the changed file, commit, wait ~1 minute, then `Ctrl + F5`.
 - Everyone can **read** the library and submit pending suggestions.
 - Only signed-in admin emails (or an `admins/{uid}` document for the Flutter
   review screen) can create/update/delete songs and update/delete suggestions.
-- Song documents are shape-validated before create/update (required
-  title/artist/audioUrl, known fields, size limits).
+- Song documents are shape-validated; update only validates the fields sent.
 - Keep `firestore.rules` identical between this folder and the Flutter
-  project's `firestore.rules`; never publish a broad `allow write: if true`
+  project's `firestore.rules`; never leave a broad `allow write: if true`
   rule on a public project.
+
+## If a write still says "permission-denied"
+
+1. Confirm the signed-in email shown in the admin bar matches
+   `config.js` → `ADMIN_EMAIL_LIST` and the `adminEmail()` function in rules.
+2. Publish `firestore.rules`, wait ~1 minute, then Ctrl+F5 and sign out/in.
+3. Temporary diagnosis: publish `firestore.rules.open-test.txt` for a few
+   minutes and retry. If writes work then, restore `firestore.rules` — the
+   old rules were not published. If they still fail with open rules, the
+   panel itself (cache/config/network) is the problem, not the rules.

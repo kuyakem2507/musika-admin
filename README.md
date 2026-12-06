@@ -4,13 +4,13 @@ Two parts that work together:
 
 | File / folder | Purpose |
 |---|---|
-| `index.html` | Admin panel: **Add Song** tab + **Suggestions** tab |
-| `app.js` | Admin logic: Firestore writes, live suggestion listener, review/publish, **GitHub link auto-converter** |
+| `index.html` | Admin panel: **Add Song** tab + **Suggestions** tab + **Song Lists** tab |
+| `app.js` | Admin logic: Firestore writes, live suggestion listener, review/publish, **GitHub link auto-converter**, Song Lists live list with search / edit / delete |
 | `config.js` | Firebase web config + suggestion sync mode (`firestore` / `local`) — declared ONCE here |
 | `suggest-site/suggest.html` | Public form users open from the Flutter app ("Suggest a Song") |
 | `suggest-site/suggest.js` | Form logic: validation, Firestore write, local offline backup |
 
-## How suggestions reach the admin panel (v7)
+## How suggestions reach the admin panel (v8)
 
 A suggestion can come from either place — both write to the same Firestore
 `suggestions` collection with the same field names, so they show up side by
@@ -68,7 +68,7 @@ Either way:
 
 ### After every code update (avoid the old-cached-page problem)
 
-`index.html` loads `config.js?v=7` and `app.js?v=7`; `suggest.html` loads
+`index.html` loads `config.js?v=8` and `app.js?v=8`; `suggest.html` loads
 `suggest.js?v=7` and shows the Musika logo. Bump the number whenever you
 change those files, commit, wait ~1 minute, then `Ctrl + F5`.
 
@@ -89,6 +89,31 @@ change those files, commit, wait ~1 minute, then `Ctrl + F5`.
   imported new items are pushed to Firestore automatically.
 - Duplicate title+artist cards are merged automatically (case and punctuation
   ignored), and publishing checks the existing library for a clash.
+
+## 3a. Managing the library — Song Lists tab
+
+The **🎵 Song Lists** tab (third tab button, with a live count badge) lists
+every document in the Firestore `songs` collection and stays in sync with a
+live `onSnapshot` listener — no need to open the Firebase Console for each
+small fix:
+
+- **🔎 Search box** filters the list as you type by song **title** or
+  **artist** (case-insensitive), so a large library stays easy to scan.
+- **✏️ Edit** opens a modal with the current title, artist, duration and
+  audio URL pre-filled. Fix a mismatched title/artist or replace the wrong
+  audio link; GitHub blob / raw links are converted automatically, same as
+  the Add Song tab. **Save changes** writes the update to that document with
+  `doc.update(...)`.
+- **🗑️ Delete** asks for one confirmation, then removes the Firestore
+  document permanently. The actual audio file in your GitHub repo is not
+  touched — only the database record is removed.
+- **⟳ Refresh** forces a one-time re-fetch when you want the latest list
+  immediately; **🟢 Live — N song(s)** status line shows the last sync time.
+
+Use this tab whenever a song was added with a wrong title, wrong artist, or
+wrong audio URL — correct it here instead of deleting documents one by one
+in the Console. The existing rules already allow `update` and `delete` on
+`songs`, so no rule change is required for this tab.
 
 ## 4. Firestore side
 
@@ -122,4 +147,6 @@ change those files, commit, wait ~1 minute, then `Ctrl + F5`.
 | Link rejected as invalid | Only GitHub file links (blob / raw / raw.githubusercontent / Git-LFS media / GitHub Pages) are accepted; the panel converts them automatically. The on-screen message says exactly why a link was rejected (folder link, repo home page, wrong file type, etc.) — fix that and paste again. |
 | Duration stays 0 / wasn't detected | Some browsers (or some audio formats) can't read the file's length without downloading it first; this can happen over a slow connection or with an unusual codec. Type the length in seconds by hand in "Add Song", or leave it — the app still plays the song fine with `duration: 0`. |
 | New song doesn't appear in app search | Reopen Discover; check the document landed in `songs` in the Firebase Console. |
+| Wrong title / artist / audio URL on an existing song | Open **🎵 Song Lists**, search it by title or artist, press **✏️ Edit**, fix the fields, then **Save changes**. Press **🗑️ Delete** only for entries that should not exist at all. |
+| Song Lists shows "permission denied" on Edit or Delete | Publish `firestore.rules` in Firebase Console → Firestore Database → Rules; the `songs` block already allows `update` and `delete`. |
 | Browser keeps showing old behavior after an update | Bump the `?v=` numbers on the script tags, commit, wait ~1 minute, then `Ctrl + F5`. |

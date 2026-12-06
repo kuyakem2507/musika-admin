@@ -1,11 +1,18 @@
 // ============================================================
-// MUSIKA ADMIN PANEL — app.js  (v7 — robust link converter + auto duration)
+// MUSIKA ADMIN PANEL — app.js  (v8 — Song Lists tab added)
 // Part 1: Add songs to the Firestore "songs" library.
 // Part 2: Receive song suggestions from the public web form AND from the
 //         Musika app's own "Suggest this song" sheet, via the shared
 //         Firestore `suggestions` collection (live listener), review
 //         them, and publish approved ones into the library.
-// ✅ Changes vs v6:
+// Part 3: Song Lists tab — live list of the Firestore `songs` collection,
+//         title/artist search, inline edit (title/artist/duration/URL),
+//         and one-tap delete of mistaken documents.
+// ✅ Changes vs v7:
+//   - New 🎵 Song Lists tab reading `db.collection('songs')` live.
+//   - Search box filters by title or artist as you type.
+//   - ✏️ Edit modal saves changes with .update(); 🗑️ Delete removes the doc.
+// ✅ Changes vs v6 (kept):
 //   - Rewritten link converter: accepts blob / raw / raw.githubusercontent
 //     / media.githubusercontent (LFS) / github.io links, with or without
 //     refs/heads/<branch>, query strings (?raw=true, ?token=...) or
@@ -825,6 +832,248 @@ function stopAutoRefresh() {
 }
 
 // ============================================================
+// 3. SONG LIBRARY — "Song Lists" tab (v8)
+//    Lists every document in the Firestore `songs` collection,
+//    filters by title / artist, and supports inline Edit + Delete.
+// ============================================================
+
+let songUnsub = null;
+let latestSongs = [];
+let songSearchQuery = '';
+let editingSongId = null;
+
+function setSongStatus(text, kind) {
+  const el = document.getElementById('songSyncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'sync-status' + (kind ? ' ' + kind : '');
+}
+
+function normalizeSongDoc(doc) {
+  const data = Object.assign({}, doc.data() || {});
+  if (data.addedAt && typeof data.addedAt.toDate === 'function') {
+    data.addedAt = data.addedAt.toDate().toISOString();
+  }
+  return Object.assign({ id: doc.id }, data);
+}
+
+function startSongListener() {
+  if (!db) {
+    setSongStatus(
+      CONFIG_READY
+        ? '⚠️ Firestore unavailable — check the console (F12) and your connection.'
+        : '⚠️ Setup: paste the Web apiKey into config.js, then publish firestore.rules.',
+      'offline'
+    );
+    return;
+  }
+  if (songUnsub) return;
+  setSongStatus('Listening to the library…', '');
+  try {
+    songUnsub = db.collection('songs').onSnapshot(
+      (snap) => {
+        latestSongs = snap.docs.map(normalizeSongDoc);
+        renderSongs();
+        const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        setSongStatus(`🟢 Live — ${latestSongs.length} song(s) · synced ${time}`, 'online');
+      },
+      (error) => {
+        console.warn('Songs listener error:', error);
+        setSongStatus(permissionHint(error), 'offline');
+      }
+    );
+  } catch (error) {
+    console.warn('Could not start songs listener:', error);
+    setSongStatus('⚠️ Firestore unavailable.', 'offline');
+  }
+}
+
+function stopSongListener() {
+  if (songUnsub) {
+    try { songUnsub(); } catch (e) { /* noop */ }
+    songUnsub = null;
+  }
+}
+
+function loadSongs() {
+  renderSongs();
+  startSongListener();
+}
+
+function refreshSongs() {
+  const btn = document.getElementById('refreshSongsBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⟳ Syncing…'; }
+  if (db) {
+    db.collection('songs').get()
+      .then((snap) => {
+        latestSongs = snap.docs.map(normalizeSongDoc);
+        renderSongs();
+        const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        setSongStatus(`🟢 Live — ${latestSongs.length} song(s) · synced ${time}`, 'online');
+      })
+      .catch((error) => {
+        console.warn('Manual songs refresh failed:', error);
+        setSongStatus(permissionHint(error), 'offline');
+      })
+      .finally(() => {
+        if (btn) { btn.disabled = false; btn.textContent = '⟳ Refresh'; }
+      });
+  } else {
+    setSongStatus('⚠️ Firestore unavailable.', 'offline');
+    if (btn) { btn.disabled = false; btn.textContent = '⟳ Refresh'; }
+  }
+}
+
+function matchesSong(s) {
+  const q = songSearchQuery.trim().toLowerCase();
+  if (!q) return true;
+  return String(s.title || '').toLowerCase().includes(q) ||
+         String(s.artist || '').toLowerCase().includes(q);
+}
+
+function updateSongCount(total) {
+  const badge = document.getElementById('songCount');
+  if (!badge) return;
+  badge.textContent = total ? String(total) : '';
+  badge.style.display = total ? 'inline-block' : 'none';
+}
+
+function renderSongs() {
+  const list = document.getElementById('songList');
+  if (!list) return;
+
+  updateSongCount(latestSongs.length);
+
+  if (!latestSongs.length) {
+    list.innerHTML =
+      '<div class="empty-state">🎵 No songs in the library yet. Use the Add Song tab or publish a suggestion.</div>';
+    return;
+  }
+
+  const rows = latestSongs.filter(matchesSong);
+  if (!rows.length) {
+    list.innerHTML =
+      `<div class="empty-state">🔎 No songs match “${escapeHtml(songSearchQuery.trim())}”.</div>`;
+    return;
+  }
+
+  list.innerHTML = rows.map((s) => {
+    const seconds = Number(s.duration) || 0;
+    const dur = seconds > 0 ? formatSecs(seconds) : '--:--';
+    const safeId = String(s.id).replace(/\\/g, '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    const link = s.audioUrl
+      ? `<a class="song-link" href="${escapeHtml(s.audioUrl)}" target="_blank" rel="noopener">${escapeHtml(s.audioUrl)}</a>`
+      : '<div class="song-meta">No audio link yet.</div>';
+    return `<div class="song-row">
+      <div class="song-row-top">
+        <div style="min-width:0; flex:1;">
+          <div class="song-title">🎵 ${escapeHtml(s.title || '(untitled)')}</div>
+          <div class="song-meta">by ${escapeHtml(s.artist || 'Unknown')} · ${dur}</div>
+          ${link}
+        </div>
+        <div class="action-row" style="margin-top:0;">
+          <button class="btn-small btn-warning" onclick="openSongEdit('${safeId}')">✏️ Edit</button>
+          <button class="btn-small btn-danger" onclick="deleteSong('${safeId}')">🗑️ Delete</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ---------- Edit a song ----------
+
+function openSongEdit(id) {
+  const s = latestSongs.find((x) => String(x.id) === String(id));
+  if (!s) return;
+  editingSongId = id;
+  document.getElementById('editTitle').value = s.title || '';
+  document.getElementById('editArtist').value = s.artist || '';
+  document.getElementById('editDuration').value =
+    s.duration != null && s.duration !== '' ? String(s.duration) : '';
+  document.getElementById('editAudioUrl').value = s.audioUrl || '';
+  const msg = document.getElementById('editMsg');
+  if (msg) { msg.textContent = ''; msg.className = 'message'; msg.style.display = 'none'; }
+  document.getElementById('songModal').classList.add('open');
+}
+
+function closeSongEdit() {
+  const modal = document.getElementById('songModal');
+  if (modal) modal.classList.remove('open');
+  editingSongId = null;
+}
+
+async function saveSongEdit() {
+  if (!editingSongId) return;
+  const title = document.getElementById('editTitle').value.trim();
+  const artist = document.getElementById('editArtist').value.trim();
+  const rawUrl = document.getElementById('editAudioUrl').value.trim();
+  const duration = parseInt(document.getElementById('editDuration').value, 10) || 0;
+  const msg = document.getElementById('editMsg');
+  const btn = document.getElementById('saveEditBtn');
+
+  if (!title || !artist || !rawUrl) {
+    showMessage(msg, '⚠️ Title, artist and audio URL are required.', 'error');
+    return;
+  }
+
+  const converted = convertGithubLink(rawUrl);
+  if (!converted.ok) {
+    showMessage(msg, '⚠️ ' + converted.reason, 'error');
+    return;
+  }
+
+  if (!db) {
+    showMessage(msg, '❌ Firestore unavailable — check config.js and your connection.', 'error');
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Saving…'; }
+  try {
+    await db.collection('songs').doc(editingSongId).update({
+      title,
+      artist,
+      duration,
+      audioUrl: converted.url,
+    });
+    closeSongEdit();
+    alert('✅ "' + title + '" updated in the library.');
+    refreshSongs();
+  } catch (error) {
+    console.error('Song update failed:', error);
+    showMessage(msg, '❌ Update failed: ' + error.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '💾 Save changes'; }
+  }
+}
+
+// ---------- Delete a song ----------
+
+async function deleteSong(id) {
+  const s = latestSongs.find((x) => String(x.id) === String(id));
+  const label = s
+    ? `"${s.title || 'Untitled'}" by ${s.artist || 'Unknown'}`
+    : 'this song';
+  if (!confirm(
+    'Delete ' + label + ' from the library?\n\n' +
+    'This removes the document from Firestore permanently (the audio file in your repo stays untouched).'
+  )) return;
+
+  if (!db) {
+    alert('❌ Firestore unavailable — check config.js and your connection.');
+    return;
+  }
+  try {
+    await db.collection('songs').doc(id).delete();
+    latestSongs = latestSongs.filter((x) => String(x.id) !== String(id));
+    renderSongs();
+    alert('🗑️ Deleted from the library.');
+  } catch (error) {
+    console.error('Song delete failed:', error);
+    alert('❌ Delete failed: ' + error.message);
+  }
+}
+
+// ============================================================
 // HELPERS
 // ============================================================
 
@@ -850,9 +1099,9 @@ function setSyncStatus(text, kind) {
 function permissionHint(error) {
   const code = error && (error.code || error.status || error.name);
   if (code === 'permission-denied' || code === 'PERMISSION_DENIED' || code === 403) {
-    return '⚠️ Firestore permission denied — publish the suggestions block in Firebase Console → Firestore → Rules → Publish.';
+    return '⚠️ Firestore permission denied — publish firestore.rules in Firebase Console → Firestore Database → Rules → Publish.';
   }
-  return '⚠️ Firestore unavailable — showing suggestions saved in this browser.';
+  return '⚠️ Firestore unavailable — check your connection and the Web apiKey in config.js.';
 }
 
 function escapeHtml(text) {
@@ -878,6 +1127,22 @@ function formatDate(dateString) {
 document.addEventListener('DOMContentLoaded', () => {
   updateSuggestionCount();
   bindUrlPreview();
+
+  // Song Lists tab: live search filter + click backdrop to close the editor.
+  const searchInput = document.getElementById('songSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      songSearchQuery = e.target.value || '';
+      renderSongs();
+    });
+  }
+  const modal = document.getElementById('songModal');
+  if (modal) {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeSongEdit();
+    });
+  }
+
   if (document.getElementById('suggestions')?.classList.contains('active')) {
     loadSuggestions();
     startAutoRefresh();

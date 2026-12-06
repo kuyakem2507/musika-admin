@@ -341,12 +341,82 @@
 
     .sync-status.online { color: #34d399; }
     .sync-status.offline { color: #fbbf24; }
+
+    /* Song Lists tab */
+    .song-search { margin-bottom: 14px; }
+
+    .song-row {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .song-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .song-title {
+      font-weight: 600;
+      font-size: 0.98rem;
+      color: #f3f4f6;
+    }
+
+    .song-meta {
+      font-size: 0.8rem;
+      color: #9ca3af;
+      margin-top: 4px;
+    }
+
+    .song-link {
+      display: block;
+      font-size: 0.75rem;
+      color: #667eea;
+      word-break: break-all;
+      margin-top: 6px;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+
+    .modal-overlay.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 540px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #1f2937;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 24px;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 16px;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <img class="logo" src="logo.png?v=7" alt="Musika logo">
+      <img class="logo" src="logo.png?v=8" alt="Musika logo">
       <h1>Musika — Admin Panel</h1>
       <p>Approve song suggestions, then publish them to the library.</p>
     </header>
@@ -356,6 +426,9 @@
       <button class="tab active" data-tab="add-song">➕ Add Song</button>
       <button class="tab" data-tab="suggestions">
         💡 Suggestions <span class="count-badge" id="suggestionCount">0</span>
+      </button>
+      <button class="tab" data-tab="songs">
+        🎵 Song Lists <span class="count-badge" id="songCount"></span>
       </button>
     </div>
 
@@ -413,12 +486,61 @@
         </div>
       </div>
     </div>
+
+    <!-- SONG LISTS TAB -->
+    <div id="songs" class="tab-content">
+      <div class="card">
+        <div class="card-row">
+          <h2>🎵 Song Library</h2>
+          <div class="toolbar">
+            <button class="btn-small btn-ghost" id="refreshSongsBtn" onclick="refreshSongs()">⟳ Refresh</button>
+          </div>
+        </div>
+        <div class="form-group song-search">
+          <input type="text" id="songSearch" placeholder="🔎 Search by title or artist…">
+        </div>
+        <div id="songSyncStatus" class="sync-status">Loading library…</div>
+        <div id="songList">
+          <div class="empty-state">🎵 Your songs from the Firestore "songs" collection will appear here.</div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- ?v=7 forces browsers/GitHub Pages to load the newest files after an update.
+  <!-- Edit Song modal -->
+  <div class="modal-overlay" id="songModal">
+    <div class="modal-card">
+      <h2 style="color:#e5e7eb; margin-bottom:16px;">✏️ Edit Song</h2>
+      <div class="form-group">
+        <label for="editTitle">Song Title *</label>
+        <input type="text" id="editTitle" placeholder="e.g. Buwan">
+      </div>
+      <div class="form-group">
+        <label for="editArtist">Artist Name *</label>
+        <input type="text" id="editArtist" placeholder="e.g. Juan Karlos">
+      </div>
+      <div class="form-group">
+        <label for="editDuration">Duration (seconds)</label>
+        <input type="number" id="editDuration" placeholder="e.g. 200">
+        <div class="helper">3:20 = 200 seconds. Leave as-is if unsure.</div>
+      </div>
+      <div class="form-group">
+        <label for="editAudioUrl">Audio URL *</label>
+        <input type="text" id="editAudioUrl" placeholder="Paste the GitHub audio file link">
+        <div class="helper">GitHub blob / raw links auto-convert like the Add Song tab.</div>
+      </div>
+      <div id="editMsg" class="message"></div>
+      <div class="modal-actions">
+        <button class="btn-small btn-ghost" onclick="closeSongEdit()">Cancel</button>
+        <button class="btn-small btn-success" id="saveEditBtn" onclick="saveSongEdit()">💾 Save changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ?v=8 forces browsers/GitHub Pages to load the newest files after an update.
        Bump the number whenever you change these scripts. -->
-  <script src="config.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=8"></script>
+  <script src="app.js?v=8"></script>
   <script>
     // Tab Switching
     document.querySelectorAll('.tab').forEach(tab => {
@@ -433,9 +555,12 @@
         if (tabId === 'suggestions') {
           loadSuggestions();
           startAutoRefresh();
+        } else if (tabId === 'songs') {
+          loadSongs();
         } else {
           stopAutoRefresh();
           stopSuggestionListener();
+          stopSongListener();
         }
       });
     });

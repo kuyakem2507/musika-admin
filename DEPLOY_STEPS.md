@@ -1,7 +1,8 @@
-# Deploy checklist — rebuilt old admin (v7)
+# Deploy checklist — rebuilt old admin (v8)
 
-The old, no-login admin panel: **Add Song** + **Suggestions** tabs, live
-Firestore suggestions, export/import backup, and the public suggest form.
+The old, no-login admin panel: **Add Song**, **Suggestions**, and
+**Song Lists** tabs; live Firestore suggestions; export/import backup;
+library search / edit / delete; and the public suggest form.
 
 ## 1. Firebase Console, one time
 
@@ -37,8 +38,9 @@ Wait ~1–2 minutes.
 
 ## 3. Hard refresh after every push
 
-`index.html` and `suggest.html` now use `?v=7`. On future file changes, bump
-the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
+`index.html` loads `config.js?v=8` and `app.js?v=8`; `suggest.html` loads
+`suggest.js?v=7`. On future file changes, bump the `?v=` number in the HTML
+that loads the changed file, commit, wait ~1 minute, then `Ctrl + F5`.
 
 ## 4. Flutter app link
 
@@ -53,6 +55,10 @@ the number in both HTML files, commit, wait ~1 minute, then `Ctrl + F5`.
    (status line shows 🟢 Live).
 3. Paste a GitHub audio link on the card → **📤 Publish** → document lands in
    the Firestore `songs` collection and becomes searchable.
+4. Open the **🎵 Song Lists** tab → the published song appears with a count
+   badge; type part of its title or artist in the search box → it filters.
+   Press **✏️ Edit**, change a title typo, **Save changes** → the list refreshes
+   automatically. Press **🗑️ Delete** on a test entry to confirm removal.
 
 ## Security note (before public launch)
 
